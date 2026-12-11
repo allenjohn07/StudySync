@@ -17,6 +17,8 @@ export interface LessonSummary {
   assignments: { title: string; dueDate: string | null; dueText?: string | null }[];
   tasks: string[];
   studyTip: string;
+  /** Terms the lecture explained (summaries written before Dec 2026 don't have it). */
+  keyTerms?: { term: string; definition: string }[];
 }
 
 export interface Lesson {

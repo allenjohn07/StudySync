@@ -163,6 +163,7 @@ function storedSummary(json: string | null): Summary | null {
       })),
       tasks: raw.tasks ?? [],
       studyTip: raw.studyTip ?? "",
+      keyTerms: raw.keyTerms ?? [],
     };
   } catch {
     return null;
@@ -240,6 +241,11 @@ const editSummarySchema = z.object({
     .max(50),
   tasks: z.array(z.string().trim().min(1).max(300)).max(50),
   studyTip: z.string().trim().max(2000),
+  // optional: the editor doesn't show the glossary, so an edit without it keeps the one there was
+  keyTerms: z
+    .array(z.object({ term: z.string().trim().min(1).max(200), definition: z.string().trim().min(1).max(1000) }))
+    .max(50)
+    .optional(),
 });
 
 // Edit the summary by hand: the model can get wording or a due date wrong, so the student can fix it directly.
@@ -253,7 +259,8 @@ lessons.patch("/:id/summary", async (c) => {
   const parsed = editSummarySchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "Invalid summary" }, 400);
 
-  db.prepare("UPDATE lessons SET summary = ? WHERE id = ?").run(JSON.stringify(parsed.data), id);
+  const keyTerms = parsed.data.keyTerms ?? storedSummary(lesson.summary)?.keyTerms ?? [];
+  db.prepare("UPDATE lessons SET summary = ? WHERE id = ?").run(JSON.stringify({ ...parsed.data, keyTerms }), id);
   scheduleAppleSync(); // a due date may have been added, changed, or removed
   return c.json(serialize(findLesson(id)!));
 });
@@ -403,7 +410,11 @@ lessons.post("/:id/study", async (c) => {
   const summary = storedSummary(row.summary);
   if (row.status !== "done" || !summary) return c.json({ error: "Wait until the summary is written" }, 409);
   const transcript = findSegments(id).map((s) => s.text).join(" ");
-  const notes = [...summary.topics.map((t) => `Topic: ${t}`), ...summary.keyPoints].join("\n");
+  const notes = [
+    ...summary.topics.map((t) => `Topic: ${t}`),
+    ...summary.keyPoints,
+    ...summary.keyTerms.map((k) => `${k.term}: ${k.definition}`),
+  ].join("\n");
   try {
     const set = await enqueue(() => makeStudySet("lecture", notes, transcript));
     if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);

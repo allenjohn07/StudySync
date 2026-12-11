@@ -10,6 +10,7 @@ interface ExportLesson {
     assignments: { title: string; dueDate: string | null }[];
     tasks: string[];
     studyTip: string;
+    keyTerms?: { term: string; definition: string }[];
   } | null;
   notes: string;
   segments: { start: number; text: string }[];
@@ -29,6 +30,7 @@ export function lessonMarkdown(lesson: ExportLesson): string {
       out.push("## Assignments", "", list(s.assignments.map((a) => (a.dueDate ? `${a.title} (due ${a.dueDate})` : a.title))), "");
     }
     if (s.tasks.length) out.push("## To do", "", s.tasks.map((t) => `- [ ] ${t}`).join("\n"), "");
+    if (s.keyTerms?.length) out.push("## Key terms", "", ...s.keyTerms.map((k) => `- **${k.term}**: ${k.definition}`), "");
     if (s.studyTip.trim()) out.push("## Study tip", "", s.studyTip.trim(), "");
   }
   if (lesson.notes.trim()) out.push("## My notes", "", lesson.notes.trim(), "");

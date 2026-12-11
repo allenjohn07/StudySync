@@ -12,6 +12,8 @@ export const summarySchema = z.object({
   assignments: z.array(z.object({ title: z.string(), dueText: z.string().nullable(), dueDate: z.string().nullable() })),
   tasks: z.array(z.string()),
   studyTip: z.string(),
+  // terms the lecture defined or explained, with the definition as given: a glossary for revision
+  keyTerms: z.array(z.object({ term: z.string(), definition: z.string() })),
 });
 
 export type Summary = z.infer<typeof summarySchema>;
@@ -70,6 +72,7 @@ function exampleMessages(friday: string) {
       assignments: [],
       tasks: [],
       studyTip: "",
+      keyTerms: [],
     }),
     ...ex("Your essay is due this Friday, and please read chapter 8 before the quiz.", {
       topics: ["Essay deadline", "Chapter 8"],
@@ -77,6 +80,7 @@ function exampleMessages(friday: string) {
       assignments: [{ title: "Essay", dueText: "this Friday", dueDate: friday }],
       tasks: ["Read chapter 8 before the quiz"],
       studyTip: "",
+      keyTerms: [],
     }),
     ...ex("Problem set three is due next Wednesday.", {
       topics: ["Problem set 3"],
@@ -84,6 +88,7 @@ function exampleMessages(friday: string) {
       assignments: [{ title: "Problem set 3", dueText: "next Wednesday", dueDate: resolveDueDate("next Wednesday") }],
       tasks: [],
       studyTip: "",
+      keyTerms: [],
     }),
     ...ex(
       "So the light reactions happen in the thylakoid membrane, that's where water gets split and oxygen comes out. " +
@@ -98,6 +103,7 @@ function exampleMessages(friday: string) {
         assignments: [],
         tasks: [],
         studyTip: "",
+      keyTerms: [],
       },
     ),
     ...ex("The mitochondria is the powerhouse of the cell. A good way to study this is to draw the cell and label it.", {
@@ -106,6 +112,7 @@ function exampleMessages(friday: string) {
       assignments: [],
       tasks: [],
       studyTip: "Draw the cell and label each part.",
+      keyTerms: [{ term: "Mitochondria", definition: "The powerhouse of the cell." }],
     }),
   ];
 }
@@ -142,7 +149,9 @@ async function callOllama(transcript: string, signal?: AbortSignal, context?: st
           "dueDate as YYYY-MM-DD from the date list above, or null if unclear. Also return tasks: things the listeners were explicitly told to do, " +
           "written as short instructions, only if the transcript actually says them; otherwise an empty array. " +
           "Give a studyTip only if advice on how to study or prepare was actually given, written as a short instruction " +
-          "(never repeat a task or assignment as a tip); otherwise an empty string.",
+          "(never repeat a task or assignment as a tip); otherwise an empty string. " +
+          "Return keyTerms: the technical terms the lecture defined or explained (up to 8), each with a one-sentence " +
+          "definition in the lecture's own sense; an empty array if no terms were explained.",
       },
       ...(exampleMessages(friday ?? calendar[1].split(" ")[1]) as ChatMessage[]),
       { role: "user", content: transcript },
@@ -180,6 +189,9 @@ function asNotes(summary: Summary): Summary {
     keyPoints: distinct(summary.keyPoints.map(asNote), 12),
     tasks: distinct(summary.tasks.map(asNote), 8),
     studyTip: summary.studyTip ? asNote(summary.studyTip) : summary.studyTip,
+    keyTerms: summary.keyTerms
+      .filter((k, i, all) => k.term.trim() && k.definition.trim() && all.findIndex((x) => x.term.toLowerCase() === k.term.toLowerCase()) === i)
+      .slice(0, 10),
   };
 }
 
@@ -236,7 +248,7 @@ async function consolidate(merged: Summary, signal?: AbortSignal): Promise<Summa
       ],
     });
     if (!tidy.keyPoints.length) return merged;
-    return { ...merged, topics: distinct(tidy.topics, 8), keyPoints: distinct(tidy.keyPoints.map(asNote), 14) };
+    return { ...merged, topics: distinct(tidy.topics, 8), keyPoints: distinct(tidy.keyPoints.map(asNote), 14), keyTerms: merged.keyTerms.slice(0, 14) };
   } catch (err) {
     if (signal?.aborted) throw err;
     return { ...merged, topics: merged.topics.slice(0, 8), keyPoints: merged.keyPoints.slice(0, 14) };

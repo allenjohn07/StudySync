@@ -13,6 +13,7 @@ import { CommandPalette, PaletteButton, usePaletteShortcut } from "@/components/
 import { AskView } from "@/components/ask-view";
 import { DOCUMENT_ACCEPT, DocumentsView } from "@/components/documents-view";
 import { HomeOverview } from "@/components/home-overview";
+import { KeyTerms } from "@/components/key-terms";
 import { ReviewView } from "@/components/review-view";
 import { NotesPanel } from "@/components/notes-panel";
 import { Spark } from "@/components/spark";
@@ -795,6 +796,10 @@ export default function DashboardPage() {
                       />
                     );
                   }}
+                />
+                <KeyTerms
+                  terms={summary.keyTerms ?? []}
+                  className={cn("mt-8", lesson.id === streamingId && !knownSummary && "animate-in fade-in-0 fill-mode-both delay-700 duration-700")}
                 />
                 <TopicResources
                   key={`resources-${lesson.id}`}

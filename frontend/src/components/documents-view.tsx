@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { AlertCircle, ArrowUpRight, BookOpen, Download, FileText, Layers, MessageCircle, RotateCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AskPanel } from "@/components/ask-panel";
+import { KeyTerms } from "@/components/key-terms";
 import { Spark } from "@/components/spark";
 import { StudyPanel } from "@/components/study-panel";
 import { TopicResources } from "@/components/topic-resources";
@@ -443,19 +444,7 @@ function DocumentSummaryView({ doc }: { doc: StudyDocument }) {
         </section>
       )}
 
-      {s.keyTerms.length > 0 && (
-        <section>
-          <h3 className="label-mono mb-3">Key terms</h3>
-          <dl className="grid gap-px overflow-hidden rounded-xl border border-border bg-border">
-            {s.keyTerms.map((k) => (
-              <div key={k.term} className="grid gap-1 bg-card px-4 py-3 sm:grid-cols-[minmax(120px,1fr)_2.5fr] sm:gap-4 dark:bg-background">
-                <dt className="text-[14px] font-semibold">{k.term}</dt>
-                <dd className="text-[14px] leading-relaxed text-muted-foreground">{k.definition}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
+      <KeyTerms terms={s.keyTerms} />
 
       {s.questions.length > 0 && (
         <section>

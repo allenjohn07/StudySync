@@ -76,5 +76,10 @@ export function mergeSummaries(prev: Summary, next: Summary, newTranscript = "")
     tasks: union(prev.tasks, next.tasks),
     // a new tip from the speaker replaces the old one; otherwise the old one stays
     studyTip: next.studyTip.trim() || prev.studyTip,
+    // a term explained again keeps its first definition
+    keyTerms: [
+      ...(prev.keyTerms ?? []),
+      ...(next.keyTerms ?? []).filter((k) => !(prev.keyTerms ?? []).some((p) => normalize(p.term) === normalize(k.term))),
+    ],
   };
 }

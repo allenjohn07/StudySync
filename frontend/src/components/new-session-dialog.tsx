@@ -167,7 +167,16 @@ function DialogBody({
       />
 
       <div className="min-h-[236px]">
-        {mode === "upload" && <FileField file={file} onChange={setFile} />}
+        {mode === "upload" && (
+          <FileField
+            file={file}
+            onChange={(chosen) => {
+              setFile(chosen);
+              const name = chosen ? nameFromFile(chosen.name) : "";
+              if (name && !title.trim()) setTitle(name);
+            }}
+          />
+        )}
         {mode !== "continue" ? (
           <NewSessionFields
             subjects={subjects}
@@ -252,6 +261,14 @@ function Segmented<T extends string>({
       ))}
     </div>
   );
+}
+
+/** "Lecture 5 - Thermodynamics.m4a" → "Lecture 5 - Thermodynamics"; phone defaults ("New Recording 12") give nothing. */
+function nameFromFile(filename: string) {
+  const base = filename.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(new recording|recording|audio|voice|memo|img|vid|video|untitled|zoom|screen recording)\b/i.test(base)) return "";
+  if ((base.match(/\p{L}/gu) ?? []).length < 4) return "";
+  return base.slice(0, 80);
 }
 
 const AUDIO_ACCEPT = "audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.flac,.webm,.mp4,.mov,.mkv,.aiff,.caf";
