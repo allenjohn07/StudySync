@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, RotateCw, Square } from "lucide-react";
+import { toast } from "sonner";
 import { RichText } from "@/components/rich-text";
 import { Spark } from "@/components/spark";
 import { Button } from "@/components/ui/button";
@@ -13,76 +14,91 @@ import { cn } from "@/lib/utils";
 /**
  * A study guide for a whole subject: big picture, topics in the order taught, key terms, practice questions and
  * deadlines, written by the local model from every summary in the subject. The last one is saved; write it again
- * after new classes.
+ * after new classes. Writing happens on the backend, so leaving this view doesn't lose it: coming back follows it
+ * again, and only Stop cancels it.
  */
-export function GuidePanel({
-  subjectId,
-  subjectName,
-  className,
-}: {
-  subjectId: number | null;
-  subjectName: string;
-  className?: string;
-}) {
+export function GuidePanel({ subjectId, subjectName, className }: { subjectId: number | null; subjectName: string; className?: string }) {
   const queryClient = useQueryClient();
   const queryKey = ["guide", subjectId ?? "unsorted"];
-  const saved = useQuery({ queryKey, queryFn: () => guidesApi.get(subjectId) });
+  // always asked again on mount: a guide may have started (or finished) writing while this view was closed
+  const saved = useQuery({ queryKey, queryFn: () => guidesApi.get(subjectId), refetchOnMount: "always", refetchOnWindowFocus: false });
+  // what is being written now (null when showing the saved guide)
   const [draft, setDraft] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
+  // a draft that ended without being saved (an error, or the connection dropped)
+  const [unfinished, setUnfinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   useEffect(() => () => controller.current?.abort(), []);
 
-  const write = async () => {
+  const follow = useCallback(async () => {
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    setDraft("");
+    setDraft(null);
     setError(null);
+    setUnfinished(false);
     setWriting(true);
-    let failed = false;
+    let outcome: "done" | "stopped" | "error" | null = null;
     try {
       await guidesApi.write(
         subjectId,
         (event) => {
           if (event.type === "text") setDraft((d) => (d ?? "") + event.text);
-          if (event.type === "error") {
-            failed = true;
+          else if (event.type === "done") outcome = "done";
+          else if (event.error === "Stopped") outcome = "stopped";
+          else {
+            outcome = "error";
             setError(event.error);
           }
         },
         abort.signal,
       );
-      if (!failed) await queryClient.invalidateQueries({ queryKey });
-      if (!failed) setDraft(null);
+      if (outcome === null && !abort.signal.aborted) setError("The connection to StudySync was lost before the guide was finished.");
     } catch (err) {
-      if (!abort.signal.aborted)
-        setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (controller.current === abort) {
-        setWriting(false);
-        if (abort.signal.aborted) setDraft(null);
-      }
+      if (!abort.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     }
-  };
+    if (controller.current !== abort || abort.signal.aborted) return;
+    setWriting(false);
+    if (outcome === "done") {
+      await queryClient.invalidateQueries({ queryKey });
+      setDraft(null);
+    } else if (outcome === "stopped") {
+      setDraft(null);
+    } else {
+      // keep a partial draft visible but marked unfinished; with nothing written, fall back to the saved guide
+      setDraft((d) => (d ? d : null));
+      setUnfinished(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectId, queryClient]);
 
-  const stop = () => controller.current?.abort();
+  // a guide was already being written (started before switching away): follow it again
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (saved.data?.writing && !resumed.current) {
+      resumed.current = true;
+      void follow();
+    }
+  }, [saved.data?.writing, follow]);
+
+  const stop = () => void guidesApi.stop(subjectId).catch(() => toast.error("Couldn't stop the guide"));
   const text = draft ?? saved.data?.markdown ?? "";
 
   const copy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Couldn't copy to the clipboard");
+    }
   };
 
   const download = () => {
-    const url = URL.createObjectURL(
-      new Blob([`# ${subjectName}: study guide\n\n${text}\n`], {
-        type: "text/markdown",
-      }),
-    );
+    const url = URL.createObjectURL(new Blob([`# ${subjectName}: study guide\n\n${text}\n`], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `${subjectName.replace(/[^\w\- ]+/g, "").trim() || "study"} guide.md`;
@@ -90,50 +106,41 @@ export function GuidePanel({
     URL.revokeObjectURL(url);
   };
 
-  if (saved.isPending)
-    return (
-      <div
-        className={cn("h-40 animate-pulse rounded-2xl bg-muted/50", className)}
-      />
-    );
+  if (saved.isPending) return <div className={cn("h-40 animate-pulse rounded-2xl bg-muted/50", className)} />;
 
   if (!text && !writing) {
     return (
-      <div
-        className={cn(
-          "flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-14 text-center",
-          className,
-        )}
-      >
+      <div className={cn("flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-14 text-center", className)}>
         <Spark className="size-6 text-clay" />
         <p className="mt-3 font-serif text-lg">One page to revise from</p>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          The big picture, every topic in the order it was taught, key terms and
-          practice questions, written from all of {subjectName}&rsquo;s
-          summaries.
+          The big picture, every topic in the order it was taught, key terms and practice questions, written from all of{" "}
+          {subjectName}&rsquo;s summaries. Takes a minute or two.
         </p>
-        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-        <Button className="mt-5" onClick={write}>
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <Button className="mt-5" onClick={() => void follow()}>
           Write study guide
         </Button>
       </div>
     );
   }
 
+  const createdAt = saved.data?.createdAt;
   return (
     <div className={cn("flex flex-col", className)}>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {writing ? (
           <ShimmeringText text={draft ? "Writing…" : "Reading your notes…"} />
-        ) : saved.data ? (
+        ) : draft !== null && unfinished ? (
+          <span className="text-destructive">Unfinished, not saved</span>
+        ) : createdAt ? (
           <span>
             Written{" "}
-            {new Date(saved.data.createdAt).toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            })}
+            {new Date(createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
@@ -149,14 +156,18 @@ export function GuidePanel({
               <Button variant="ghost" size="sm" onClick={download}>
                 <Download className="size-3.5" /> Markdown
               </Button>
-              <Button variant="outline" size="sm" onClick={write}>
+              <Button variant="outline" size="sm" onClick={() => void follow()}>
                 <RotateCw className="size-3.5" /> Write again
               </Button>
             </>
           )}
         </div>
       </div>
-      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="mb-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <article className="reading" aria-busy={writing}>
         <RichText text={text} />
       </article>

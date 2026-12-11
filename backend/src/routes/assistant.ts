@@ -3,7 +3,7 @@ import { stream } from "hono/streaming";
 import { z } from "zod";
 import db from "../db.js";
 import { answer, hasSources, retrieve } from "../services/ask.js";
-import { saveGuide, savedGuide, subjectNotes, writeGuide } from "../services/guide.js";
+import { guideKey, saveGuide, savedGuide, subjectNotes, writeGuide } from "../services/guide.js";
 import { llmStatus } from "../services/llm.js";
 import { enqueue, queueLength } from "../services/queue.js";
 import { findResources } from "../services/resources.js";
@@ -68,40 +68,90 @@ function subjectParam(raw: string): { id: number | null; name: string } | undefi
   return row ? { id, name: row.name } : undefined;
 }
 
+/**
+ * Guides being written, by subject. Writing one takes a minute or two, so it runs on its own: closing the page or
+ * switching subject only detaches the browser (coming back reattaches it), and only an explicit stop cancels it.
+ */
+type GuideEvent = { type: "text"; text: string } | { type: "done" } | { type: "error"; error: string };
+interface GuideJob {
+  text: string;
+  controller: AbortController;
+  listeners: Set<(event: GuideEvent) => void>;
+}
+const guideJobs = new Map<string, GuideJob>();
+
+function startGuide(key: string, subject: { id: number | null; name: string }, notes: string) {
+  const job: GuideJob = { text: "", controller: new AbortController(), listeners: new Set() };
+  guideJobs.set(key, job);
+  const emit = (event: GuideEvent) => job.listeners.forEach((f) => f(event));
+  void (async () => {
+    try {
+      await enqueue(async () => {
+        if (job.controller.signal.aborted) return;
+        for await (const piece of writeGuide(subject.name, notes, job.controller.signal)) {
+          job.text += piece;
+          emit({ type: "text", text: piece });
+        }
+      });
+      if (job.controller.signal.aborted) emit({ type: "error", error: "Stopped" });
+      else if (!job.text.trim()) emit({ type: "error", error: "The model returned an empty guide. Try again." });
+      else {
+        saveGuide(subject.id, job.text.trim());
+        emit({ type: "done" });
+      }
+    } catch (err) {
+      emit({ type: "error", error: job.controller.signal.aborted ? "Stopped" : err instanceof Error ? err.message : String(err) });
+    } finally {
+      guideJobs.delete(key);
+    }
+  })();
+  return job;
+}
+
 assistant.get("/guides/:subject", (c) => {
   const subject = subjectParam(c.req.param("subject"));
   if (!subject) return c.json({ error: "Subject not found" }, 404);
   const saved = savedGuide(subject.id);
-  return c.json(saved ? { markdown: saved.markdown, createdAt: `${saved.created_at.replace(" ", "T")}Z` } : null);
+  const writing = guideJobs.has(guideKey(subject.id));
+  if (!saved && !writing) return c.json(null);
+  return c.json({ markdown: saved?.markdown ?? "", createdAt: saved ? `${saved.created_at.replace(" ", "T")}Z` : null, writing });
 });
 
-// Writes the guide again and streams it (same NDJSON as /ask); the finished guide is saved.
+// Writes the guide again (or joins the one being written) and streams it as NDJSON like /ask; the finished guide is saved.
 assistant.post("/guides/:subject", (c) => {
   const subject = subjectParam(c.req.param("subject"));
   if (!subject) return c.json({ error: "Subject not found" }, 404);
-  const notes = subjectNotes(subject.id);
-  if (!notes.trim()) return c.json({ error: "There are no summaries in this subject yet" }, 409);
+  const key = guideKey(subject.id);
+  let job = guideJobs.get(key);
+  if (!job) {
+    const notes = subjectNotes(subject.id);
+    if (!notes.trim()) return c.json({ error: "There are no summaries in this subject yet" }, 409);
+    job = startGuide(key, subject, notes);
+  }
+  const current = job;
   c.header("Content-Type", "application/x-ndjson; charset=utf-8");
   c.header("Cache-Control", "no-store");
   return stream(c, async (out) => {
-    const controller = new AbortController();
-    out.onAbort(() => controller.abort());
-    const send = (data: unknown) => out.write(`${JSON.stringify(data)}\n`);
-    let markdown = "";
-    try {
-      await enqueue(async () => {
-        if (controller.signal.aborted) return;
-        for await (const piece of writeGuide(subject.name, notes, controller.signal)) {
-          markdown += piece;
-          await send({ type: "text", text: piece });
-        }
-      });
-      if (markdown.trim() && !controller.signal.aborted) saveGuide(subject.id, markdown.trim());
-      await send({ type: "done" });
-    } catch (err) {
-      if (!controller.signal.aborted) await send({ type: "error", error: err instanceof Error ? err.message : String(err) });
-    }
+    const send = (data: unknown) => out.write(`${JSON.stringify(data)}\n`).catch(() => {});
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const listener = (event: GuideEvent) => {
+      void send(event);
+      if (event.type !== "text") finish();
+    };
+    if (current.text) await send({ type: "text", text: current.text });
+    current.listeners.add(listener);
+    out.onAbort(() => finish());
+    await finished;
+    current.listeners.delete(listener);
   });
+});
+
+assistant.delete("/guides/:subject/writing", (c) => {
+  const subject = subjectParam(c.req.param("subject"));
+  if (!subject) return c.json({ error: "Subject not found" }, 404);
+  guideJobs.get(guideKey(subject.id))?.controller.abort();
+  return c.body(null, 204);
 });
 
 assistant.get("/resources", async (c) => {

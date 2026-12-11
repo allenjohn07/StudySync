@@ -200,8 +200,11 @@ async function streamEvents<E>(path: string, body: unknown, onEvent: (event: E) 
 }
 
 export interface StudyGuide {
+  /** "" while the first guide for a subject is still being written */
   markdown: string;
-  createdAt: string;
+  createdAt: string | null;
+  /** a guide is being written right now (POST again to follow it) */
+  writing: boolean;
 }
 
 export type GuideEvent = { type: "text"; text: string } | { type: "done" } | { type: "error"; error: string };
@@ -211,7 +214,9 @@ const guidePath = (subjectId: number | null) => `/guides/${subjectId ?? "unsorte
 export const guidesApi = {
   /** The last guide written for a subject, or null. */
   get: (subjectId: number | null) => request<StudyGuide | null>(guidePath(subjectId)),
-  /** Writes the guide again from every summary in the subject, streaming it in. */
+  /** Writes the guide again from every summary in the subject (or follows the one being written), streaming it in. */
   write: (subjectId: number | null, onEvent: (event: GuideEvent) => void, signal?: AbortSignal) =>
     streamEvents(guidePath(subjectId), {}, onEvent, signal),
+  /** Cancels the guide being written; leaving the page doesn't. */
+  stop: (subjectId: number | null) => request<void>(`${guidePath(subjectId)}/writing`, { method: "DELETE" }),
 };

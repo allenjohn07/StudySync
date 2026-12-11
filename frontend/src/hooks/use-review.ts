@@ -7,9 +7,18 @@ export function useReviewStats() {
   return useQuery({ queryKey: ["review", "stats"], queryFn: reviewApi.stats, refetchInterval: 60_000 });
 }
 
-/** Today's cards. Fetched once per review session, so the order doesn't shift while reviewing. */
+/**
+ * Today's cards. Fetched fresh each time Review opens, then not again while reviewing, so the order doesn't shift
+ * (and cards graded a moment ago don't come back).
+ */
 export function useDueCards(enabled = true) {
-  return useQuery({ queryKey: ["review", "due"], queryFn: () => reviewApi.due(), enabled, staleTime: Infinity });
+  return useQuery({
+    queryKey: ["review", "due"],
+    queryFn: () => reviewApi.due(),
+    enabled,
+    staleTime: Infinity,
+    refetchOnMount: "always",
+  });
 }
 
 export function useGradeCard() {

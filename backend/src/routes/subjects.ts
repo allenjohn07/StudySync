@@ -52,6 +52,8 @@ subjects.delete("/:id", (c) => {
   db.prepare("UPDATE documents SET subject_id = NULL WHERE subject_id = ?").run(id);
   const { changes } = db.prepare("DELETE FROM subjects WHERE id = ?").run(id);
   if (!changes) return c.json({ error: "Subject not found" }, 404);
+  // its guide is gone with it, and the unsorted one no longer covers everything that's unsorted
+  db.prepare("DELETE FROM guides WHERE subject_key IN (?, 'unsorted')").run(String(id));
   scheduleAppleSync(); // its sessions' events lose the subject name
   return c.body(null, 204);
 });

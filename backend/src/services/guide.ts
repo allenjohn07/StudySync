@@ -13,22 +13,35 @@ interface NoteBlock {
   text: string;
 }
 
+/** A stored summary as an object, or null when it can't be read (one bad row shouldn't break the whole guide). */
+function parse(json: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(json);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
 function lessonNotes(subjectId: number | null): NoteBlock[] {
   const where = subjectId === null ? "subject_id IS NULL" : "subject_id = ?";
   const rows = db
     .prepare(`SELECT title, summary, notes, created_at FROM lessons WHERE ${where} AND status = 'done' AND summary IS NOT NULL ORDER BY created_at`)
     .all(...(subjectId === null ? [] : [subjectId])) as { title: string; summary: string; notes: string | null; created_at: string }[];
-  return rows.map((r) => {
-    const s = JSON.parse(r.summary);
-    const title = r.title === "Untitled lecture" ? (s.topics ?? []).slice(0, 2).join(" · ") : r.title;
+  return rows.flatMap((r) => {
+    const s = parse(r.summary);
+    if (!s) return [];
+    const title = r.title === "Untitled lecture" ? list<string>(s.topics).slice(0, 2).join(" · ") || r.title : r.title;
     return {
       date: r.created_at,
       text: [
         `Lecture: ${title} (${r.created_at.slice(0, 10)})`,
-        ...(s.keyPoints ?? []).map((p: string) => `- ${p}`),
-        ...(s.keyTerms ?? []).map((k: { term: string; definition: string }) => `- Term: ${k.term}: ${k.definition}`),
-        ...(s.assignments ?? []).map((a: { title: string; dueDate: string | null }) => `- Assignment: ${a.title}${a.dueDate ? ` (due ${a.dueDate})` : ""}`),
-        ...(s.tasks ?? []).map((t: string) => `- To do: ${t}`),
+        ...list<string>(s.keyPoints).map((p) => `- ${p}`),
+        ...list<{ term: string; definition: string }>(s.keyTerms).map((k) => `- Term: ${k.term}: ${k.definition}`),
+        ...list<{ title: string; dueDate: string | null }>(s.assignments).map((a) => `- Assignment: ${a.title}${a.dueDate ? ` (due ${a.dueDate})` : ""}`),
+        ...list<string>(s.tasks).map((t) => `- To do: ${t}`),
         ...(r.notes?.trim() ? [`- Student's notes: ${r.notes.trim().slice(0, 1500)}`] : []),
       ].join("\n"),
     };
@@ -40,15 +53,16 @@ function documentNotes(subjectId: number | null): NoteBlock[] {
   const rows = db
     .prepare(`SELECT name, summary, created_at FROM documents WHERE ${where} AND summary IS NOT NULL ORDER BY created_at`)
     .all(...(subjectId === null ? [] : [subjectId])) as { name: string; summary: string; created_at: string }[];
-  return rows.map((r) => {
-    const s = JSON.parse(r.summary);
+  return rows.flatMap((r) => {
+    const s = parse(r.summary);
+    if (!s) return [];
     return {
       date: r.created_at,
       text: [
         `Document: ${r.name}`,
-        s.overview ?? "",
-        ...(s.keyPoints ?? []).map((p: string) => `- ${p}`),
-        ...(s.keyTerms ?? []).map((k: { term: string; definition: string }) => `- Term: ${k.term}: ${k.definition}`),
+        typeof s.overview === "string" ? s.overview : "",
+        ...list<string>(s.keyPoints).map((p) => `- ${p}`),
+        ...list<{ term: string; definition: string }>(s.keyTerms).map((k) => `- Term: ${k.term}: ${k.definition}`),
       ].join("\n"),
     };
   });
@@ -68,6 +82,8 @@ export function writeGuide(subjectName: string, notes: string, signal?: AbortSig
     signal,
     temperature: 0.25,
     maxTokens: 2800,
+    // ~8k tokens of notes plus the guide itself don't fit the default context
+    numCtx: 16384,
     messages: [
       {
         role: "system",

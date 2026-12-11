@@ -53,12 +53,12 @@ function requestBody(opts: ChatOptions, stream: boolean) {
   });
 }
 
-async function post(opts: ChatOptions, stream: boolean) {
+async function post(opts: ChatOptions, stream: boolean, timeout: AbortSignal = AbortSignal.timeout(OLLAMA_TIMEOUT_MS)) {
   try {
     const res = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.any([AbortSignal.timeout(OLLAMA_TIMEOUT_MS), ...(opts.signal ? [opts.signal] : [])]),
+      signal: AbortSignal.any([timeout, ...(opts.signal ? [opts.signal] : [])]),
       body: requestBody(opts, stream),
     });
     if (!res.ok) {
@@ -97,14 +97,35 @@ export async function chatJson<T>(schema: z.ZodType<T>, opts: Omit<ChatOptions, 
   throw new Error(`The model's answer didn't have the expected shape: ${lastError instanceof Error ? lastError.message : lastError}`);
 }
 
-/** Streams the answer as text pieces (for "Ask"), so the first words show up at once. */
+/**
+ * Streams the answer as text pieces (for "Ask"), so the first words show up at once. The timeout here is for
+ * silence, not for the whole answer: a long answer is fine as long as words keep coming.
+ */
 export async function* chatStream(opts: ChatOptions): AsyncGenerator<string> {
-  const res = await post(opts, true);
+  const idle = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(new DOMException("No answer from the model", "TimeoutError")), OLLAMA_TIMEOUT_MS);
+  };
+  touch();
+  try {
+    yield* readStream(await post(opts, true, idle.signal), touch);
+  } catch (err) {
+    if (idle.signal.aborted && !opts.signal?.aborted) throw new LlmTimeoutError();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function* readStream(res: Response, touch: () => void): AsyncGenerator<string> {
   if (!res.body) return;
   const decoder = new TextDecoder();
   let buffer = "";
   let inThink = false;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    touch();
     buffer += decoder.decode(chunk, { stream: true });
     let newline: number;
     while ((newline = buffer.indexOf("\n")) >= 0) {

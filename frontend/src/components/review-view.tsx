@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { FileText, Mic, PartyPopper, RotateCw } from "lucide-react";
 import { Spark } from "@/components/spark";
 import { Button } from "@/components/ui/button";
@@ -22,7 +21,6 @@ const GRADES = [
  * Leitner boxes on the backend; a forgotten card comes back at the end of today's queue.
  */
 export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; onOpenSource: (card: ReviewCard) => void }) {
-  const queryClient = useQueryClient();
   const due = useDueCards();
   const stats = useReviewStats();
   const gradeCard = useGradeCard();
@@ -30,14 +28,18 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
 
-  // the queue is taken from the server once; afterwards it is worked through locally
-  if (queue === null && due.data) setQueue(due.data);
+  const cardButton = useRef<HTMLButtonElement>(null);
+
+  // the queue is taken from a fresh fetch once; afterwards it is worked through locally
+  if (queue === null && due.data && !due.isFetching) setQueue(due.data);
   const card = queue?.[0];
 
   function answer(grade: (typeof GRADES)[number]["grade"]) {
     if (!card) return;
     gradeCard.mutate({ id: card.id, grade });
     setFlipped(false);
+    // the grade buttons hide again: keep keyboard focus on the card
+    cardButton.current?.focus();
     setDone((n) => n + 1);
     setQueue((q) => {
       if (!q) return q;
@@ -90,7 +92,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
           </div>
         )}
 
-        {due.isLoading && <p className="mt-10 text-sm text-muted-foreground">Loading…</p>}
+        {queue === null && (due.isLoading || due.isFetching) && <p className="mt-10 text-sm text-muted-foreground">Loading…</p>}
 
         {queue && !card && (
           <div className="mt-10 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-6 py-16 text-center">
@@ -111,7 +113,8 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
                 onClick={() => {
                   setQueue(null);
                   setDone(0);
-                  void queryClient.invalidateQueries({ queryKey: ["review"] });
+                  void due.refetch();
+                  void stats.refetch();
                 }}
               >
                 <RotateCw /> Check for more
@@ -137,6 +140,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
             </div>
 
             <button
+              ref={cardButton}
               type="button"
               onClick={() => setFlipped((f) => !f)}
               data-flipped={flipped}

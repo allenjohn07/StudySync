@@ -171,9 +171,11 @@ function DialogBody({
           <FileField
             file={file}
             onChange={(chosen) => {
+              // fill the title from the file name, and keep following the file until the title is typed over
+              const previous = file ? nameFromFile(file.name) : "";
               setFile(chosen);
               const name = chosen ? nameFromFile(chosen.name) : "";
-              if (name && !title.trim()) setTitle(name);
+              if (!title.trim() || title === previous) setTitle(name);
             }}
           />
         )}
