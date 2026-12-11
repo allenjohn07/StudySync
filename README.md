@@ -50,6 +50,8 @@ ask for (they send the topic name only).
   2 months). The sidebar shows how many are due today.
 - **Ask.** Ask questions about one session, one document, or a whole subject. Answers come only from your own
   transcripts, notes and documents, with numbered references to where each fact came from.
+- **Study guide.** One page per subject to revise from: the big picture, every topic in the order taught, key terms,
+  practice questions and deadlines, written from all of the subject's summaries. Saved, and downloadable as Markdown.
 - **Notes.** Your own notes per session, saved automatically and included in Ask and the export.
 - **Export.** A session as a Markdown file: summary, your notes and the timestamped transcript.
 - **Learn more.** Each topic links to Wikipedia, Khan Academy, YouTube and MIT OpenCourseWare; open a topic to see real
@@ -246,6 +248,8 @@ All routes are served under `/api`, except the health check.
 | `POST` | `/api/documents/:id/resummarize` | Read and summarize it again |
 | `GET` / `POST` | `/api/documents/:id/study` | Flashcards and a quiz for a document |
 | `POST` | `/api/ask` | Ask a question. Body: `{ question, lessonId? \| documentId? \| subjectId?, history? }`. Streams NDJSON |
+| `GET` | `/api/guides/:subjectId` | The saved study guide for a subject (`unsorted` for sessions without one), or `null` |
+| `POST` | `/api/guides/:subjectId` | Write the study guide again. Streams NDJSON; the finished guide is saved |
 | `GET` | `/api/review/stats` / `/api/review/due` | Spaced-repetition counts / today's cards |
 | `POST` | `/api/review/:cardId` | Grade a card. Body: `{ grade: "again" \| "good" \| "easy" }` |
 | `GET` | `/api/resources?topic=` | Wikipedia, Hacker News and arXiv results for a topic (cached a week) |

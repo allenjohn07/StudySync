@@ -132,6 +132,15 @@ db.exec(`
 db.exec("CREATE INDEX IF NOT EXISTS cards_source ON cards (source_kind, source_id)");
 db.exec("CREATE INDEX IF NOT EXISTS cards_due ON cards (due_on)");
 
+// The latest study guide written for each subject ("unsorted" for sessions without one).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS guides (
+    subject_key TEXT PRIMARY KEY,
+    markdown TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
 export interface DocumentRow {
   id: number;
   name: string;

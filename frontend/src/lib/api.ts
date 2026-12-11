@@ -167,11 +167,16 @@ export async function ask(
   onEvent: (event: AskEvent) => void,
   signal?: AbortSignal,
 ) {
-  const res = await fetch(`${API_URL}/ask`, {
+  await streamEvents(`/ask`, { ...scope, question, history }, onEvent, signal);
+}
+
+/** POSTs and reads the newline-delimited JSON events the backend streams back. */
+async function streamEvents<E>(path: string, body: unknown, onEvent: (event: E) => void, signal?: AbortSignal) {
+  const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...scope, question, history }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!res.ok || !res.body) {
@@ -189,7 +194,24 @@ export async function ask(
     while ((newline = buffer.indexOf("\n")) >= 0) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
-      if (line) onEvent(JSON.parse(line) as AskEvent);
+      if (line) onEvent(JSON.parse(line) as E);
     }
   }
 }
+
+export interface StudyGuide {
+  markdown: string;
+  createdAt: string;
+}
+
+export type GuideEvent = { type: "text"; text: string } | { type: "done" } | { type: "error"; error: string };
+
+const guidePath = (subjectId: number | null) => `/guides/${subjectId ?? "unsorted"}`;
+
+export const guidesApi = {
+  /** The last guide written for a subject, or null. */
+  get: (subjectId: number | null) => request<StudyGuide | null>(guidePath(subjectId)),
+  /** Writes the guide again from every summary in the subject, streaming it in. */
+  write: (subjectId: number | null, onEvent: (event: GuideEvent) => void, signal?: AbortSignal) =>
+    streamEvents(guidePath(subjectId), {}, onEvent, signal),
+};

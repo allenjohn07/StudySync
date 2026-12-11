@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { stream } from "hono/streaming";
 import { z } from "zod";
+import db from "../db.js";
 import { answer, hasSources, retrieve } from "../services/ask.js";
+import { saveGuide, savedGuide, subjectNotes, writeGuide } from "../services/guide.js";
 import { llmStatus } from "../services/llm.js";
 import { enqueue, queueLength } from "../services/queue.js";
 import { findResources } from "../services/resources.js";
@@ -49,6 +51,52 @@ assistant.post("/ask", async (c) => {
         if (controller.signal.aborted) return;
         for await (const piece of answer(question, passages, history, controller.signal)) await send({ type: "text", text: piece });
       });
+      await send({ type: "done" });
+    } catch (err) {
+      if (!controller.signal.aborted) await send({ type: "error", error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+});
+
+// ─── study guides ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "unsorted" or a subject id from the URL; undefined if it doesn't exist. */
+function subjectParam(raw: string): { id: number | null; name: string } | undefined {
+  if (raw === "unsorted") return { id: null, name: "Unsorted sessions" };
+  const id = Number(raw);
+  const row = Number.isInteger(id) ? (db.prepare("SELECT name FROM subjects WHERE id = ?").get(id) as { name: string } | undefined) : undefined;
+  return row ? { id, name: row.name } : undefined;
+}
+
+assistant.get("/guides/:subject", (c) => {
+  const subject = subjectParam(c.req.param("subject"));
+  if (!subject) return c.json({ error: "Subject not found" }, 404);
+  const saved = savedGuide(subject.id);
+  return c.json(saved ? { markdown: saved.markdown, createdAt: `${saved.created_at.replace(" ", "T")}Z` } : null);
+});
+
+// Writes the guide again and streams it (same NDJSON as /ask); the finished guide is saved.
+assistant.post("/guides/:subject", (c) => {
+  const subject = subjectParam(c.req.param("subject"));
+  if (!subject) return c.json({ error: "Subject not found" }, 404);
+  const notes = subjectNotes(subject.id);
+  if (!notes.trim()) return c.json({ error: "There are no summaries in this subject yet" }, 409);
+  c.header("Content-Type", "application/x-ndjson; charset=utf-8");
+  c.header("Cache-Control", "no-store");
+  return stream(c, async (out) => {
+    const controller = new AbortController();
+    out.onAbort(() => controller.abort());
+    const send = (data: unknown) => out.write(`${JSON.stringify(data)}\n`);
+    let markdown = "";
+    try {
+      await enqueue(async () => {
+        if (controller.signal.aborted) return;
+        for await (const piece of writeGuide(subject.name, notes, controller.signal)) {
+          markdown += piece;
+          await send({ type: "text", text: piece });
+        }
+      });
+      if (markdown.trim() && !controller.signal.aborted) saveGuide(subject.id, markdown.trim());
       await send({ type: "done" });
     } catch (err) {
       if (!controller.signal.aborted) await send({ type: "error", error: err instanceof Error ? err.message : String(err) });
