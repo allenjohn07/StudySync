@@ -43,6 +43,7 @@ function LandingPage() {
       </section>
       <WindowBand />
       <Features />
+      <MoreFeatures />
       <ClosingCta />
       <Footer />
     </div>
@@ -191,8 +192,8 @@ const FEATURES: {
     sticker: "bulb",
     color: "yellow",
     label: "Study",
-    title: "A study tip with every class",
-    body: "Each summary ends with one small, concrete way to review what you just heard.",
+    title: "Flashcards that come back on time",
+    body: "Every class becomes flashcards and a practice quiz, and a daily review spaces them out so they stick.",
   },
   {
     art: "private",
@@ -201,7 +202,7 @@ const FEATURES: {
     color: "purple",
     label: "Private",
     title: "Stays on your laptop",
-    body: "Transcription and summaries run on your own machine. Your recordings never leave it.",
+    body: "Transcription, summaries and answers run on your own machine. Your recordings and files never leave it.",
   },
 ];
 
@@ -234,6 +235,37 @@ function Features() {
             </div>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+const MORE: { sticker: StickerName; color: StickerColor; title: string; body: string }[] = [
+  { sticker: "headphones", color: "pink", title: "Upload a recording", body: "A voice memo or lecture video, turned into notes." },
+  { sticker: "book", color: "purple", title: "Slides and readings", body: "PDFs, decks and handouts, with key terms and review questions." },
+  { sticker: "sparkle", color: "yellow", title: "Ask your classes", body: "Questions answered from your own lectures, with references." },
+  { sticker: "bulb", color: "green", title: "Go further", body: "Wikipedia, arXiv and Hacker News reading for every topic." },
+];
+
+/** A compact row of the other ways StudySync helps, under the three big feature rows. */
+function MoreFeatures() {
+  return (
+    <section className="border-t border-border px-6 py-24 sm:px-14 sm:py-28">
+      <div className="mx-auto max-w-[1080px]">
+        <p className="label-mono mb-10 text-center">And a few more things</p>
+        <div className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+          {MORE.map((m, i) => (
+            <div key={m.title} className="flex flex-col gap-4 bg-card p-6 dark:bg-background">
+              <div className="flex h-12 items-center">
+                <Sticker name={m.sticker} color={m.color} rotate={i % 2 ? 8 : -8} size={38} />
+              </div>
+              <div>
+                <h3 className="text-[17px] font-semibold tracking-[-0.015em]">{m.title}</h3>
+                <p className="mt-1.5 text-[14.5px] leading-relaxed text-muted-foreground">{m.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
