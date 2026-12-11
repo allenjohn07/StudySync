@@ -2,9 +2,22 @@
 // - Already running (the menu-bar app, `brew services`, another terminal): leave it alone and exit.
 // - Not running: start `ollama serve` and keep it in the foreground, so Ctrl+C stops it with everything else.
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+// the backend's settings say which model is used
+function backendEnv(key) {
+  try {
+    const line = readFileSync(new globalThis.URL("../backend/.env", import.meta.url), "utf8")
+      .split("\n")
+      .find((l) => l.startsWith(`${key}=`));
+    return line?.slice(key.length + 1).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const URL = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434";
-const MODEL = process.env.OLLAMA_MODEL ?? "llama3.2:3b";
+const MODEL = process.env.OLLAMA_MODEL ?? backendEnv("OLLAMA_MODEL") ?? "qwen3:8b";
 
 // `npm run dev` already prefixes this process's lines with [ollama]
 const log = (message) => console.log(message);
@@ -37,7 +50,18 @@ if (running) {
 }
 
 log("Starting ollama serve…");
-const child = spawn("ollama", ["serve"], { stdio: ["ignore", "ignore", "pipe"] });
+// Memory settings for a 16 GB Mac: flash attention and an 8-bit context cache halve the cache's memory, and one
+// request / one model at a time keeps Ollama from reserving room for several (the backend sends one at a time anyway).
+const child = spawn("ollama", ["serve"], {
+  stdio: ["ignore", "ignore", "pipe"],
+  env: {
+    OLLAMA_FLASH_ATTENTION: "1",
+    OLLAMA_KV_CACHE_TYPE: "q8_0",
+    OLLAMA_NUM_PARALLEL: "1",
+    OLLAMA_MAX_LOADED_MODELS: "1",
+    ...process.env,
+  },
+});
 
 child.on("error", (err) => {
   if (err.code === "ENOENT") {

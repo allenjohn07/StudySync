@@ -2,7 +2,8 @@
 //   1. checks Node and the command-line tools (ffmpeg, whisper-cli, ollama)
 //   2. creates backend/.env and frontend/.env.local from their examples
 //   3. downloads the Whisper speech model (~574 MB) into backend/models/
-//   4. pulls the Ollama summary model (~2 GB)
+//   4. downloads the voice-activity model (~1 MB) that stops Whisper inventing words over silence
+//   5. pulls the Ollama summary model (~5 GB)
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -13,7 +14,9 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WHISPER_MODEL = "ggml-large-v3-turbo-q5_0.bin";
 const WHISPER_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL}`;
-const OLLAMA_MODEL = "llama3.2:3b";
+const OLLAMA_MODEL = "qwen3:8b";
+const VAD_MODEL = "ggml-silero-v5.1.2.bin";
+const VAD_URL = `https://huggingface.co/ggml-org/whisper-vad/resolve/main/${VAD_MODEL}`;
 
 const ok = (m) => console.log(`  ✓ ${m}`);
 const warn = (m) => console.log(`  ! ${m}`);
@@ -89,6 +92,22 @@ else {
   }
 }
 
+step("Voice activity model (Silero VAD)");
+const vadPath = join(root, "backend", "models", VAD_MODEL);
+if (existsSync(vadPath)) ok(`backend/models/${VAD_MODEL}`);
+else {
+  try {
+    const res = await fetch(VAD_URL);
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(`${vadPath}.part`));
+    renameSync(`${vadPath}.part`, vadPath);
+    ok(`downloaded backend/models/${VAD_MODEL}`);
+  } catch (err) {
+    rmSync(`${vadPath}.part`, { force: true });
+    warn(`Download failed (${err.message}). Transcription still works without it; run npm run setup again to retry.`);
+  }
+}
+
 step("Summary model (Ollama)");
 if (!has("ollama")) warn("Skipped: Ollama isn't installed.");
 else {
@@ -105,7 +124,7 @@ else {
   }
   if (models.status === 0 && models.stdout.includes(OLLAMA_MODEL)) ok(OLLAMA_MODEL);
   else {
-    console.log(`  Pulling ${OLLAMA_MODEL} (about 2 GB)…`);
+    console.log(`  Pulling ${OLLAMA_MODEL} (about 5 GB)…`);
     const pull = spawnSync("ollama", ["pull", OLLAMA_MODEL], { stdio: "inherit" });
     if (pull.status === 0) ok(`pulled ${OLLAMA_MODEL}`);
     else {

@@ -17,6 +17,14 @@ export interface LessonRow {
   // recording lands after the existing transcript instead of overwriting it.
   seq_offset: number;
   start_offset: number;
+  /** "live" = recorded in the browser, "upload" = an audio file the student added. */
+  source: string;
+  /** 0–100 while a long job (an uploaded file, a long summary) is running; null otherwise. */
+  progress: number | null;
+  /** Generated flashcards and quiz (JSON, see services/study.ts); null until asked for. */
+  study: string | null;
+  /** Student's own notes on the session (plain text / Markdown). */
+  notes: string | null;
 }
 
 export interface SubjectRow {
@@ -75,6 +83,54 @@ db.exec(`
   )
 `);
 
+// Course documents: slides, readings and handouts, filed under a subject (and optionally a session).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    pages INTEGER,
+    subject_id INTEGER REFERENCES subjects(id),
+    lesson_id INTEGER REFERENCES lessons(id),
+    status TEXT NOT NULL DEFAULT 'processing',
+    progress INTEGER,
+    text TEXT,
+    summary TEXT,
+    partial INTEGER NOT NULL DEFAULT 0,
+    study TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
+// Online lookups for "Learn more" (Wikipedia, Hacker News, arXiv), kept for a week so each topic is fetched once.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS resource_cache (
+    query TEXT PRIMARY KEY,
+    json TEXT NOT NULL,
+    fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
+export interface DocumentRow {
+  id: number;
+  name: string;
+  ext: string;
+  size: number;
+  pages: number | null;
+  subject_id: number | null;
+  lesson_id: number | null;
+  status: "processing" | "done" | "error";
+  progress: number | null;
+  text: string | null;
+  summary: string | null;
+  partial: number;
+  study: string | null;
+  error: string | null;
+  created_at: string;
+}
+
 export function getSetting(key: string): string | null {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
   return row?.value ?? null;
@@ -95,6 +151,10 @@ const addColumn = (name: string, definition: string) => {
 addColumn("subject_id", "INTEGER REFERENCES subjects(id)");
 addColumn("seq_offset", "INTEGER NOT NULL DEFAULT 0");
 addColumn("start_offset", "INTEGER NOT NULL DEFAULT 0");
+addColumn("source", "TEXT NOT NULL DEFAULT 'live'");
+addColumn("progress", "INTEGER");
+addColumn("study", "TEXT");
+addColumn("notes", "TEXT");
 
 // A restart in the middle of a recording or processing would leave a lesson stuck forever.
 // A session that already had a summary (it was being continued) goes back to how it was: the
@@ -112,5 +172,8 @@ db.exec(`
   DELETE FROM segments WHERE lesson_id IN (SELECT id FROM lessons WHERE status IN ('error', 'recording', 'processing'));
   DELETE FROM lessons WHERE status IN ('error', 'recording', 'processing');
 `);
+
+// A document whose summary was interrupted by a restart: it keeps its text, so it is marked failed and can be retried.
+db.exec(`UPDATE documents SET status = 'error', progress = NULL, error = 'Interrupted by a restart' WHERE status = 'processing'`);
 
 export default db;

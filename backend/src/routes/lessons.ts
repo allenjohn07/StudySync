@@ -5,7 +5,14 @@ import { scheduleAppleSync } from "../services/apple-calendar.js";
 import { mergeSummaries } from "../services/merge.js";
 import { summarize, type Summary } from "../services/summarize.js";
 import { DEFAULT_TITLE, titleFromSummary } from "../services/titles.js";
-import { transcribe } from "../services/transcribe.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { bodyLimit } from "hono/body-limit";
+import { PIECE_SECONDS, joinSegments, splitAudio, transcribe, transcribePiece, warmUpWhisper, type TimedText } from "../services/transcribe.js";
+import { enqueue } from "../services/queue.js";
+import { lessonMarkdown } from "../services/export.js";
+import { ankiTsv, makeStudySet } from "../services/study.js";
 
 const lessons = new Hono();
 
@@ -32,17 +39,32 @@ function serialize(row: LessonRow, withSegments = true) {
     summary,
     error: row.error,
     subjectId: row.subject_id,
+    source: row.source ?? "live",
+    progress: row.progress,
+    notes: row.notes ?? "",
+    hasStudy: !!row.study,
     // SQLite stores UTC without a zone marker; make it explicit for the browser.
     createdAt: `${row.created_at.replace(" ", "T")}Z`,
   };
 }
 
-// Whisper and the LLM are heavy; run one job at a time, in the order they arrive.
-let queue: Promise<unknown> = Promise.resolve();
-function enqueue<T>(job: () => Promise<T>): Promise<T> {
-  const result = queue.then(job);
-  queue = result.catch(() => undefined);
-  return result;
+function subjectName(id: number | null) {
+  if (id === null) return null;
+  return (db.prepare("SELECT name FROM subjects WHERE id = ?").get(id) as { name: string } | undefined)?.name ?? null;
+}
+
+/**
+ * What Whisper is told came just before a piece: the class name and the end of the previous line. It spells course
+ * terms consistently and carries a sentence across the cut between two pieces.
+ */
+function whisperPrompt(lessonId: number, seq: number) {
+  const lesson = findLesson(lessonId);
+  const subject = subjectName(lesson?.subject_id ?? null);
+  const previous = db
+    .prepare("SELECT text FROM segments WHERE lesson_id = ? AND seq < ? ORDER BY seq DESC LIMIT 1")
+    .get(lessonId, seq) as { text: string } | undefined;
+  const tail = previous?.text.split(" ").slice(-30).join(" ") ?? "";
+  return [subject ? `${subject} lecture.` : "", tail].filter(Boolean).join(" ") || undefined;
 }
 
 // Whisper marks silence/noise with tags like [BLANK_AUDIO] or (music); drop those.
@@ -91,7 +113,7 @@ async function transcribeChunk(
   if (!isFinal && (finalized.has(key) || latestRequest.get(key) !== version)) return { skipped: true, text: "" };
 
   try {
-    const text = cleanText(await transcribe(audio));
+    const text = cleanText(await transcribe(audio, { prompt: whisperPrompt(lessonId, seq), accurate: isFinal }));
     saveSegment(lessonId, seq, start, text);
     return { skipped: false, text };
   } catch (err) {
@@ -163,18 +185,25 @@ async function summarizeLesson(id: number, run: Run) {
 
     db.prepare("UPDATE lessons SET transcript = ?, stage = 'summarizing' WHERE id = ?").run(transcript, id);
 
+    const subject = subjectName(lesson?.subject_id ?? null);
+    const context = subject ? `This lecture is from the class "${subject}".` : undefined;
+    const onProgress = (done: number, total: number) => {
+      if (isCurrent()) db.prepare("UPDATE lessons SET progress = ? WHERE id = ?").run(Math.round((done / total) * 100), id);
+    };
+
     let summary: Summary;
     if (previous && !newPart) {
       summary = previous; // nothing new was said: keep the summary as it was
     } else {
-      const fresh = await summarize(newPart, run.controller.signal);
+      const fresh = await summarize(newPart, run.controller.signal, context, onProgress);
       summary = previous ? mergeSummaries(previous, fresh, newPart) : fresh;
     }
     if (!isCurrent()) return;
 
     // The title is left alone: a name the student gave is kept, and an unnamed session is named after
     // its topics when it is sent out (see serialize), so a continued session gets a fresh name too.
-    db.prepare("UPDATE lessons SET summary = ?, status = 'done', stage = NULL, error = NULL WHERE id = ?").run(
+    // the flashcards and quiz were made from the old summary: they're written again when next asked for
+    db.prepare("UPDATE lessons SET summary = ?, status = 'done', stage = NULL, error = NULL, progress = NULL, study = NULL WHERE id = ?").run(
       JSON.stringify(summary),
       id
     );
@@ -183,7 +212,7 @@ async function summarizeLesson(id: number, run: Run) {
     if (!isCurrent()) return;
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Lesson ${id} failed:`, message);
-    db.prepare("UPDATE lessons SET status = 'error', stage = NULL, error = ? WHERE id = ?").run(message, id);
+    db.prepare("UPDATE lessons SET status = 'error', stage = NULL, progress = NULL, error = ? WHERE id = ?").run(message, id);
   } finally {
     if (isCurrent()) runs.delete(id);
   }
@@ -243,7 +272,173 @@ lessons.post("/", async (c) => {
   const { lastInsertRowid } = db
     .prepare("INSERT INTO lessons (title, status, subject_id) VALUES (?, 'recording', ?)")
     .run(parsed.data.title || DEFAULT_TITLE, subjectId);
+  warmUpWhisper(); // load the speech model now, so the first words aren't slow
   return c.json({ id: Number(lastInsertRowid) }, 201);
+});
+
+// ─── uploaded recordings ─────────────────────────────────────────────────────────────────────────────────────────
+
+const AUDIO_EXTENSIONS = new Set([".mp3", ".m4a", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".mov", ".mkv", ".aiff", ".aif", ".caf", ".wma", ".amr", ".3gp"]);
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB: about 2 hours of video, or many hours of audio
+
+/**
+ * Whisper's segments are a few seconds each; the transcript reads better in lines of a sentence or two. Joins them
+ * into lines that end at a sentence end after at least ~12 s (or at 40 s regardless).
+ */
+function toLines(segments: TimedText[]): TimedText[] {
+  const lines: TimedText[] = [];
+  let current: TimedText | null = null;
+  for (const seg of segments) {
+    if (!current) current = { ...seg };
+    else {
+      current.text += seg.text;
+      current.end = seg.end;
+    }
+    const length = current.end - current.start;
+    if ((length >= 12 && /[.!?]["')\]]?\s*$/.test(current.text)) || length >= 40) {
+      lines.push(current);
+      current = null;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Transcribes an uploaded file piece by piece (each piece is its own job in the queue, so a live recording is never
+ * stuck behind a long upload), then writes the summary.
+ */
+async function processUpload(id: number, file: string, dir: string, run: Run) {
+  const isCurrent = () => runs.get(id) === run;
+  try {
+    const pieces = await enqueue(() => splitAudio(file, dir));
+    await rm(file, { force: true });
+    if (!pieces.length) throw new Error("No audio was found in this file");
+
+    let seq = 0;
+    for (const [i, piece] of pieces.entries()) {
+      if (!isCurrent() || !findLesson(id)) return;
+      const offset = i * PIECE_SECONDS;
+      const segments = await enqueue(() => transcribePiece(piece, { prompt: whisperPrompt(id, seq) }));
+      await rm(piece, { force: true });
+      if (!isCurrent() || !findLesson(id)) return; // cancelled while this piece was being transcribed
+      for (const line of toLines(segments)) {
+        const text = cleanText(joinSegments([line]));
+        if (text) saveSegment(id, seq++, Math.floor(offset + line.start), text);
+      }
+      db.prepare("UPDATE lessons SET progress = ? WHERE id = ?").run(Math.round(((i + 1) / pieces.length) * 100), id);
+    }
+    if (!isCurrent() || !findLesson(id)) return;
+    db.prepare("UPDATE lessons SET progress = NULL WHERE id = ?").run(id);
+    await enqueue(() => summarizeLesson(id, run));
+  } catch (err) {
+    if (!isCurrent()) return;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Upload ${id} failed:`, message);
+    db.prepare("UPDATE lessons SET status = 'error', stage = NULL, progress = NULL, error = ? WHERE id = ?").run(message, id);
+    if (isCurrent()) runs.delete(id);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// Add a recording made elsewhere (a phone voice memo, a lecture video): it is transcribed and summarized like a
+// live one. Answers at once with the new session's id; its status and progress are then polled.
+lessons.post(
+  "/upload",
+  bodyLimit({ maxSize: MAX_UPLOAD_BYTES, onError: (c) => c.json({ error: "That file is too large (the limit is 1 GB)" }, 413) }),
+  async (c) => {
+    const form = await c.req.parseBody();
+    const file = form["file"];
+    if (!(file instanceof File) || file.size === 0) return c.json({ error: "Choose an audio or video file" }, 400);
+    const ext = extname(file.name).toLowerCase();
+    if (!AUDIO_EXTENSIONS.has(ext) && !file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
+      return c.json({ error: "That doesn't look like an audio or video file" }, 400);
+    }
+    const rawSubject = form["subjectId"];
+    const subjectId = typeof rawSubject === "string" && rawSubject !== "" ? Number(rawSubject) : null;
+    if (subjectId !== null && (!Number.isInteger(subjectId) || !subjectExists(subjectId))) {
+      return c.json({ error: "Subject not found" }, 404);
+    }
+    const title = typeof form["title"] === "string" ? form["title"].trim().slice(0, 80) : "";
+
+    // the extension is only kept if it's a known one (never a path from the client)
+    const dir = await mkdtemp(join(tmpdir(), "studysync-upload-"));
+    const path = join(dir, `upload${AUDIO_EXTENSIONS.has(ext) ? ext : ""}`);
+    await writeFile(path, Buffer.from(await file.arrayBuffer()));
+
+    const { lastInsertRowid } = db
+      .prepare(
+        "INSERT INTO lessons (title, status, stage, subject_id, source, progress) VALUES (?, 'processing', 'transcribing', ?, 'upload', 0)"
+      )
+      .run(title || DEFAULT_TITLE, subjectId);
+    const id = Number(lastInsertRowid);
+    const run = startRun(id);
+    void processUpload(id, path, dir, run);
+    return c.json({ id }, 201);
+  }
+);
+
+// ─── study tools ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+lessons.get("/:id/study", (c) => {
+  const row = findLesson(Number(c.req.param("id")));
+  if (!row) return c.json({ error: "Lesson not found" }, 404);
+  return c.json(row.study ? JSON.parse(row.study) : null);
+});
+
+// Flashcards and a practice quiz from the session's summary and transcript (written again on each request).
+lessons.post("/:id/study", async (c) => {
+  const id = Number(c.req.param("id"));
+  const row = findLesson(id);
+  if (!row) return c.json({ error: "Lesson not found" }, 404);
+  const summary = storedSummary(row.summary);
+  if (row.status !== "done" || !summary) return c.json({ error: "Wait until the summary is written" }, 409);
+  const transcript = findSegments(id).map((s) => s.text).join(" ");
+  const notes = [...summary.topics.map((t) => `Topic: ${t}`), ...summary.keyPoints].join("\n");
+  try {
+    const set = await enqueue(() => makeStudySet("lecture", notes, transcript));
+    if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);
+    db.prepare("UPDATE lessons SET study = ? WHERE id = ?").run(JSON.stringify(set), id);
+    return c.json(set);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
+  }
+});
+
+// Flashcards as a file Anki or Quizlet can import.
+lessons.get("/:id/flashcards.txt", (c) => {
+  const row = findLesson(Number(c.req.param("id")));
+  if (!row?.study) return c.json({ error: "No flashcards yet" }, 404);
+  const title = serialize(row, false).title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "session";
+  return c.body(ankiTsv(JSON.parse(row.study).flashcards), 200, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(title)}%20flashcards.txt`,
+  });
+});
+
+// The student's own notes on a session, kept next to the generated summary.
+lessons.put("/:id/notes", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);
+  const parsed = z.object({ notes: z.string().max(100_000) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "Invalid notes" }, 400);
+  db.prepare("UPDATE lessons SET notes = ? WHERE id = ?").run(parsed.data.notes, id);
+  return c.json({ ok: true });
+});
+
+// Everything about a session as one Markdown file: summary, the student's notes, and the transcript.
+lessons.get("/:id/export.md", (c) => {
+  const id = Number(c.req.param("id"));
+  const row = findLesson(id);
+  if (!row) return c.json({ error: "Lesson not found" }, 404);
+  const data = serialize(row);
+  const markdown = lessonMarkdown({ ...data, subject: subjectName(row.subject_id) });
+  const name = (data.title || "session").replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "session";
+  return c.body(markdown, 200, {
+    "Content-Type": "text/markdown; charset=utf-8",
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}.md`,
+  });
 });
 
 // Continue a finished session: the new recording is added after its transcript, and the summary is
@@ -366,7 +561,7 @@ lessons.delete("/", (c) => {
   if (busy.n > 0) return c.json({ error: "Wait for the current session to finish before clearing" }, 409);
 
   const total = db.prepare("SELECT COUNT(*) AS n FROM lessons").get() as unknown as { n: number };
-  db.exec("DELETE FROM segments; DELETE FROM lessons;");
+  db.exec("UPDATE documents SET lesson_id = NULL; DELETE FROM segments; DELETE FROM lessons;");
   scheduleAppleSync();
   return c.json({ deleted: total.n });
 });
@@ -375,12 +570,19 @@ lessons.delete("/:id", (c) => {
   const id = Number(c.req.param("id"));
   const lesson = findLesson(id);
   if (!lesson) return c.json({ error: "Lesson not found" }, 404);
+  // An upload that is still being transcribed can be cancelled: its remaining pieces are skipped.
+  const cancellable = lesson.status === "processing" && lesson.source === "upload" && lesson.stage === "transcribing";
+  if (cancellable) {
+    runs.get(id)?.controller.abort();
+    runs.delete(id);
+  }
   // Summarizing may still be queued for it; wait until it settles. (A "recording" one can be removed,
   // e.g. after a page refresh left it stuck.)
-  if (lesson.status === "processing") {
+  if (lesson.status === "processing" && !cancellable) {
     return c.json({ error: "Wait for this session to finish before deleting it" }, 409);
   }
 
+  db.prepare("UPDATE documents SET lesson_id = NULL WHERE lesson_id = ?").run(id);
   db.prepare("DELETE FROM segments WHERE lesson_id = ?").run(id);
   db.prepare("DELETE FROM lessons WHERE id = ?").run(id);
   scheduleAppleSync();
