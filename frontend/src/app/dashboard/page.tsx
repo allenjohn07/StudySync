@@ -26,7 +26,7 @@ import { SessionColumns } from "@/components/session-columns";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { AskDialog } from "@/components/ask-dialog";
 import { SummaryEditor } from "@/components/summary-editor";
-import { SummaryStream } from "@/components/summary-stream";
+import { SummaryStream, summaryRevealMs } from "@/components/summary-stream";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TopicResources } from "@/components/topic-resources";
 import { Words, splitWords } from "@/components/words";
@@ -226,6 +226,14 @@ export default function DashboardPage() {
   useEffect(() => {
     if (status === "out") router.replace("/login");
   }, [status, router]);
+
+  // Once a freshly written summary has finished revealing itself, stop treating it as "streaming": otherwise
+  // switching to another tab and back unmounts and remounts it, and it writes itself in all over again.
+  useEffect(() => {
+    if (lesson?.id !== streamingId || lesson?.status !== "done" || !lesson.summary) return;
+    const timer = setTimeout(() => setStreamingId(null), summaryRevealMs(lesson.summary) + 300);
+    return () => clearTimeout(timer);
+  }, [lesson?.id, lesson?.status, lesson?.summary, streamingId]);
 
   if (status !== "in") return null;
 
