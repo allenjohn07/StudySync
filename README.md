@@ -6,9 +6,13 @@ StudySync records a lecture in the browser, transcribes it live, and when the cl
 plain-language study summary: topics, key points, assignments with due dates, tasks and a study tip. Due dates flow
 into your calendar, and every topic comes with places to learn more.
 
+It also reads your slides and readings, turns every class into flashcards and a practice quiz with a daily spaced
+review, and answers questions about your own course material with references.
+
 Everything runs on your own computer. Speech recognition uses [whisper.cpp](https://github.com/ggerganov/whisper.cpp)
-and summaries use a small language model through [Ollama](https://ollama.com). No audio or text leaves your machine,
-and no accounts or API keys are needed.
+and summaries use a local language model through [Ollama](https://ollama.com). No audio, transcript or document
+leaves your machine, and no accounts or API keys are needed. The only online requests are the reading lookups you
+ask for (they send the topic name only).
 
 ---
 
@@ -36,7 +40,20 @@ and no accounts or API keys are needed.
   rewritten from the whole thing.
 - **Due dates in your calendar.** Written straight into Apple Calendar and kept up to date, an **Upcoming** list in the sidebar, and
   one-click **Add to calendar** (Google Calendar or a `.ics` file) on each assignment.
-- **Learn more.** Each topic links to Wikipedia, Khan Academy and YouTube.
+- **Upload a recording.** Add a voice memo or a lecture video (MP3, M4A, WAV, MP4, MOV…, up to 500 MB). It is
+  transcribed in the background with timestamps and progress, then summarized like a live recording.
+- **Library.** Add slides, readings and handouts (PDF, PowerPoint, Word, text, Markdown) per subject or attached to a
+  session. Each gets an overview, key points, key terms and review questions; open the original any time.
+- **Flashcards and quizzes.** One click turns a session or a document into flashcards and a multiple-choice quiz
+  with explanations. Export the cards to Anki or Quizlet.
+- **Review.** Every flashcard joins a spaced-repetition queue (Leitner boxes: again / good / easy, from 1 day up to
+  2 months). The sidebar shows how many are due today.
+- **Ask.** Ask questions about one session, one document, or a whole subject. Answers come only from your own
+  transcripts, notes and documents, with numbered references to where each fact came from.
+- **Notes.** Your own notes per session, saved automatically and included in Ask and the export.
+- **Export.** A session as a Markdown file: summary, your notes and the timestamped transcript.
+- **Learn more.** Each topic links to Wikipedia, Khan Academy, YouTube and MIT OpenCourseWare; open a topic to see real
+  results from Wikipedia, arXiv and Hacker News (fetched on click, cached for a week).
 - **Search everything** with ⌘L (or ⌘K): sessions, transcripts, topics, subjects, deadlines and actions.
 - **Light and dark mode**, following your system setting by default.
 - **Private by design.** Transcription, summaries and storage all happen locally.
@@ -50,8 +67,8 @@ and no accounts or API keys are needed.
 | **OS** | macOS (tested on Apple Silicon). Linux works if you install the same tools with your package manager. |
 | **Node.js** | 22.5 or newer (tested on 24). The backend uses the built-in `node:sqlite`. |
 | **Tools** | `ffmpeg`, `whisper-cpp` and `ollama`, installed with [Homebrew](https://brew.sh) below. |
-| **Memory** | About 8 GB at peak including the OS, so a 16 GB machine is comfortable. |
-| **Disk** | About 3 GB for the two models. |
+| **Memory** | About 9 GB at peak including the OS (the 8B summary model ~6.5 GB, Whisper ~1 GB), so a 16 GB machine is comfortable. |
+| **Disk** | About 6 GB for the models. |
 
 ### Install and run
 
@@ -62,7 +79,7 @@ brew install ffmpeg whisper-cpp ollama
 # 2. JavaScript dependencies (installs the root, backend and frontend in one go)
 npm install
 
-# 3. One-time setup: creates the settings files and downloads both models (~2.6 GB)
+# 3. One-time setup: creates the settings files and downloads the models (~5.8 GB)
 npm run setup
 
 # 4. Start everything
@@ -89,6 +106,7 @@ Run these from the repository root.
 | `npm run seed` | **Deletes all subjects and sessions** and loads demo data (four subjects, seven sessions) |
 | `npm run typecheck` | Type-checks the backend and the frontend |
 | `npm run lint` | Lints the frontend |
+| `npm test --prefix backend` | Backend unit tests (in-memory database; no models needed) |
 | `npm run build` | Builds the backend (`backend/dist`) and a production frontend |
 
 You can still run a single part on its own, for example `npm run dev:backend` or `npm run dev:frontend`.
@@ -129,16 +147,21 @@ Browser ── audio in ~4 s pieces, plus a live preview every 1.5 s ──▶ P
                                                                           │
 Backend (Hono) ── ffmpeg ─▶ 16 kHz mono WAV ─▶ whisper.cpp ─▶ transcript lines ─▶ SQLite
                                                                           │
-Stop ──▶ POST /api/lessons/:id/finish ─▶ Ollama (llama3.2:3b) ─▶ JSON summary ─▶ SQLite ─▶ browser
+Stop ──▶ POST /api/lessons/:id/finish ─▶ Ollama (qwen3:8b) ─▶ JSON summary ─▶ SQLite ─▶ browser
 ```
 
 - The browser records audio only and cuts it into short, self-contained pieces. While a piece is being recorded, a
   growing preview of it is sent so words show up quickly; the finished piece replaces the preview.
-- The backend converts each piece with ffmpeg and transcribes it with whisper.cpp. Silence markers and the short
-  phrases Whisper tends to invent over silence are dropped.
+- The backend converts each piece with ffmpeg and transcribes it with whisper.cpp. The model stays loaded in a
+  `whisper-server` process the backend starts (about 1 s per piece instead of ~8 s when it was reloaded every time),
+  Silero voice-activity detection skips silence, and Whisper is primed with the subject name and the previous line so
+  course terms are spelled consistently across pieces. Finished pieces use beam search; live previews are greedy.
 - When you stop, the backend joins the transcript and asks the Ollama model for a summary in a fixed JSON shape,
-  validated with Zod. Small models are poor at date arithmetic, so the prompt includes a list of upcoming dates to copy
-  from.
+  validated with Zod. The number of notes scales with how much was said (enforced through the JSON schema), long
+  lectures are summarized in parts and combined, and the prompt includes a list of upcoming dates to copy from.
+- Documents are read in-process (pdf.js for PDF, mammoth for Word, the slide XML for PowerPoint, including speaker
+  notes) and summarized the same way.
+- Ask finds the most relevant passages with keyword (BM25) ranking and streams the answer from Ollama.
 - Heavy work runs one job at a time, so Whisper and the language model never compete for memory.
 
 ### Stack
@@ -148,8 +171,8 @@ Stop ──▶ POST /api/lessons/:id/finish ─▶ Ollama (llama3.2:3b) ─▶ J
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, shadcn/ui on Base UI, TanStack Query |
 | Backend | Node.js, Hono, TypeScript (ESM) |
 | Database | SQLite through Node's built-in `node:sqlite` (one file: `backend/studysync.db`) |
-| Speech to text | whisper.cpp with `ggml-large-v3-turbo-q5_0`, audio converted by ffmpeg |
-| Summaries | Ollama running `llama3.2:3b` |
+| Speech to text | whisper.cpp (`whisper-server`) with `ggml-large-v3-turbo-q5_0` and Silero VAD, audio converted by ffmpeg |
+| Summaries, study sets, Ask | Ollama running `qwen3:8b` (thinking turned off) |
 
 ## Configuration
 
@@ -167,8 +190,14 @@ never need to edit them.
 | `WHISPER_MODEL_PATH` | `./models/ggml-large-v3-turbo-q5_0.bin` | Whisper model file |
 | `FFMPEG_BIN` | `ffmpeg` | ffmpeg command |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama server |
-| `OLLAMA_MODEL` | `llama3.2:3b` | Model used for summaries |
-| `OLLAMA_TIMEOUT_MS` | `90000` | How long to wait for a summary before marking it as failed |
+| `WHISPER_VAD_MODEL_PATH` | `./models/ggml-silero-v5.1.2.bin` | Voice-activity model; transcription works without it |
+| `WHISPER_SERVER` | `on` | Keep the speech model loaded in `whisper-server` (port `WHISPER_SERVER_PORT`, default 8178); `off` runs `whisper-cli` per piece |
+| `WHISPER_LANGUAGE` | `en` | Spoken language, or `auto` to detect it |
+| `WHISPER_THREADS` | `8` | CPU threads for Whisper |
+| `OLLAMA_MODEL` | `qwen3:8b` | Model used for summaries, study sets and Ask |
+| `OLLAMA_TIMEOUT_MS` | `180000` | How long to wait for one model answer before giving up |
+| `OLLAMA_NUM_CTX` | `12288` | Context window in tokens |
+| `UPLOADS_DIR` | `./uploads` | Where uploaded documents are kept |
 
 ### Frontend (`frontend/.env.local`)
 
@@ -182,8 +211,12 @@ Trade accuracy for speed without changing code:
 
 - **Speech:** point `WHISPER_MODEL_PATH` at a smaller model such as `ggml-small.en.bin` or `ggml-tiny.en.bin`
   (download them from the [whisper.cpp models page](https://huggingface.co/ggerganov/whisper.cpp)).
-- **Summaries:** set `OLLAMA_MODEL` to any model you have pulled with `ollama pull`. Larger models write better
-  summaries but use more memory and take longer.
+- **Summaries:** set `OLLAMA_MODEL` to any model you have pulled with `ollama pull`. `qwen3:8b` is the default
+  because it follows the JSON format reliably and writes much fuller notes than 3B models while fitting a 16 GB Mac.
+  `llama3.2:3b` is about twice as fast if your machine has 8 GB. Larger models (14B and up) don't fit next to Whisper
+  and the browser on 16 GB.
+- `npm run dev` starts Ollama with flash attention, an 8-bit context cache and one model at a time, which roughly
+  halves the memory the context needs.
 
 ## API reference
 
@@ -202,6 +235,21 @@ All routes are served under `/api`, except the health check.
 | `POST` | `/api/lessons/:id/resummarize` | Write the summary again from the saved transcript |
 | `DELETE` | `/api/lessons/:id` | Delete a session (refused while it is being processed) |
 | `DELETE` | `/api/lessons` | Delete every session (refused while one is recording or processing) |
+| `POST` | `/api/lessons/upload` | Add a recording (multipart: `file`, `subjectId?`, `title?`). Returns `{ id }`; poll for `progress` |
+| `PUT` | `/api/lessons/:id/notes` | Save your notes. Body: `{ notes }` |
+| `GET` / `POST` | `/api/lessons/:id/study` | Get / make flashcards and a quiz |
+| `GET` | `/api/lessons/:id/flashcards.txt` | Flashcards for Anki or Quizlet |
+| `GET` | `/api/lessons/:id/export.md` | The session as Markdown |
+| `GET` / `POST` | `/api/documents` | List documents / upload one (multipart: `file`, `subjectId?`, `lessonId?`) |
+| `GET` / `PATCH` / `DELETE` | `/api/documents/:id` | One document (with its text) / rename or move / delete |
+| `GET` | `/api/documents/:id/file` | The original file (`?download=1` to download) |
+| `POST` | `/api/documents/:id/resummarize` | Read and summarize it again |
+| `GET` / `POST` | `/api/documents/:id/study` | Flashcards and a quiz for a document |
+| `POST` | `/api/ask` | Ask a question. Body: `{ question, lessonId? \| documentId? \| subjectId?, history? }`. Streams NDJSON |
+| `GET` | `/api/review/stats` / `/api/review/due` | Spaced-repetition counts / today's cards |
+| `POST` | `/api/review/:cardId` | Grade a card. Body: `{ grade: "again" \| "good" \| "easy" }` |
+| `GET` | `/api/resources?topic=` | Wikipedia, Hacker News and arXiv results for a topic (cached a week) |
+| `GET` | `/api/status` | Whether Ollama is running and the model is installed |
 | `GET` | `/api/subjects` | List subjects |
 | `POST` | `/api/subjects` | Create a subject. Body: `{ name, color? }`. Returns the existing one if the name is taken |
 | `DELETE` | `/api/subjects/:id` | Delete a subject; its sessions become unsorted |
@@ -263,10 +311,11 @@ sqlite3 -header -column backend/studysync.db "SELECT id, title, status, created_
 
 - **No real accounts yet.** "Log in" sets a flag in the browser, and everyone using the computer sees the same
   sessions.
-- **Long lectures:** the summary reads roughly the first 24,000 characters of the transcript.
+- **Long documents:** a document's summary covers roughly its first 300,000 characters (Ask searches all of it).
+- **Scanned PDFs** (pictures of pages) have no text to read yet.
 - **Accuracy:** Whisper occasionally mishears words, especially at the boundary between two audio pieces, and the
   summary is only as accurate as the dates and assignments the model picks out.
 - **Audio is not kept.** Only the transcript and summary are saved.
 - **Calendar subscriptions** only refresh while StudySync is running, and Google Calendar cannot subscribe to a feed on
   your own computer.
-- **No automated tests yet.**
+- **Tests** cover the backend services only (`npm test --prefix backend`); the frontend has none yet.
