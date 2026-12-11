@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check, ChevronRight, LogOut, PanelLeft, Plus, RotateCw } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, LogOut, PanelLeft, Pencil, Plus, RotateCw } from "lucide-react";
+import { toast } from "sonner";
 import { AppSidebar, SessionTitle, whenLabel } from "@/components/app-sidebar";
 import { BrandMark } from "@/components/brand-mark";
 import { AddToCalendar } from "@/components/calendar-actions";
 import { CommandPalette, PaletteButton, usePaletteShortcut } from "@/components/command-palette";
 import { NewSessionDialog, type RecordingTarget } from "@/components/new-session-dialog";
 import { ScrollFade } from "@/components/scroll-fade";
+import { SummaryEditor } from "@/components/summary-editor";
 import { SummaryStream } from "@/components/summary-stream";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TopicResources } from "@/components/topic-resources";
@@ -31,6 +33,7 @@ import {
   useLessons,
   useResumeLesson,
   useResummarize,
+  useUpdateSummary,
 } from "@/hooks/use-lessons";
 import { useLocalAuth } from "@/hooks/use-local-auth";
 import { useSubjects } from "@/hooks/use-subjects";
@@ -91,7 +94,10 @@ export default function DashboardPage() {
   const deleteLesson = useDeleteLesson();
   const clearLessons = useClearLessons();
   const resummarize = useResummarize();
+  const updateSummary = useUpdateSummary();
   const [retries, setRetries] = useState(0); // restarts the "taking too long" timer after each retry
+  // The summary turns into an editable form (wording, or a due date the model missed or got wrong).
+  const [editingSummary, setEditingSummary] = useState(false);
 
   const [lessonId, setLessonId] = useState<number | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -210,6 +216,7 @@ export default function DashboardPage() {
     discardIfFailed();
     setRequestError(null);
     setStreamingId(null);
+    setEditingSummary(false);
     finishLesson.reset();
 
     if (target.mode === "continue") {
@@ -261,6 +268,7 @@ export default function DashboardPage() {
     if (!lesson) return;
     setRequestError(null);
     setStreamingId(lesson.id);
+    setEditingSummary(false);
     setRetries((n) => n + 1);
     resummarize.mutate(lesson.id, { onError: (err) => setRequestError(errorMessage(err)) });
   }
@@ -278,6 +286,7 @@ export default function DashboardPage() {
     setRequestError(null);
     setStreamingId(null);
     setKnownSummary(null);
+    setEditingSummary(false);
     finishLesson.reset();
     if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
   }
@@ -518,10 +527,15 @@ export default function DashboardPage() {
                   <p className="mt-1 text-sm text-muted-foreground">{whenLabel(lesson.createdAt)}</p>
                 )}
               </div>
-              {summary && !summaryEmpty && !processing && (
-                <p className="flex h-7 shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <Check className="size-4" /> Saved to your account
-                </p>
+              {summary && !summaryEmpty && !processing && !editingSummary && (
+                <div className="flex h-7 shrink-0 items-center gap-3">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Check className="size-4" /> Saved to your account
+                  </p>
+                  <Button variant="ghost" size="xs" className="gap-1.5" onClick={() => setEditingSummary(true)}>
+                    <Pencil /> Edit
+                  </Button>
+                </div>
               )}
             </div>
 
@@ -568,8 +582,28 @@ export default function DashboardPage() {
               </p>
             )}
 
+            {summary && !summaryEmpty && lesson && !processing && editingSummary && (
+              <SummaryEditor
+                summary={summary}
+                saving={updateSummary.isPending}
+                onCancel={() => setEditingSummary(false)}
+                onSave={(next) =>
+                  updateSummary.mutate(
+                    { id: lesson.id, summary: next },
+                    {
+                      onSuccess: () => {
+                        setEditingSummary(false);
+                        toast.success("Summary updated", { description: "Due dates in your calendar were updated too." });
+                      },
+                      onError: (err) => toast.error("Couldn't save your changes", { description: errorMessage(err) }),
+                    },
+                  )
+                }
+              />
+            )}
+
             {/* a continued session keeps its summary on screen while the new part is added */}
-            {summary && !summaryEmpty && lesson && (!processing || knownSummary) && (
+            {summary && !summaryEmpty && lesson && (!processing || knownSummary) && !editingSummary && (
               <div className={cn("transition-opacity duration-300", processing && "opacity-60")}>
                 <SummaryStream
                   key={`${lesson.id}-${retries}`}

@@ -189,6 +189,42 @@ async function summarizeLesson(id: number, run: Run) {
   }
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// What the student can edit once a summary exists: wording of anything the model got wrong, and due dates
+// (including filling one in that was never caught, or clearing one that was wrong).
+const editSummarySchema = z.object({
+  topics: z.array(z.string().trim().min(1).max(200)).max(50),
+  keyPoints: z.array(z.string().trim().min(1).max(500)).max(50),
+  assignments: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(200),
+        dueDate: z.string().regex(ISO_DATE).nullable(),
+        dueText: z.string().nullable().optional(),
+      })
+    )
+    .max(50),
+  tasks: z.array(z.string().trim().min(1).max(300)).max(50),
+  studyTip: z.string().trim().max(2000),
+});
+
+// Edit the summary by hand: the model can get wording or a due date wrong, so the student can fix it directly.
+// Due dates flow straight into the calendar feed and Apple Calendar sync, both read live from this column.
+lessons.patch("/:id/summary", async (c) => {
+  const id = Number(c.req.param("id"));
+  const lesson = findLesson(id);
+  if (!lesson) return c.json({ error: "Lesson not found" }, 404);
+  if (!lesson.summary) return c.json({ error: "This session has no summary yet" }, 409);
+
+  const parsed = editSummarySchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "Invalid summary" }, 400);
+
+  db.prepare("UPDATE lessons SET summary = ? WHERE id = ?").run(JSON.stringify(parsed.data), id);
+  scheduleAppleSync(); // a due date may have been added, changed, or removed
+  return c.json(serialize(findLesson(id)!));
+});
+
 const subjectExists = (id: number) => !!db.prepare("SELECT 1 FROM subjects WHERE id = ?").get(id);
 
 const createSchema = z.object({

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lessonsApi } from "@/lib/api";
-import type { Lesson } from "@/lib/types";
+import type { Lesson, LessonSummary } from "@/lib/types";
 
 export function useResumeLesson() {
   const queryClient = useQueryClient();
@@ -26,6 +26,18 @@ export function useUpdateLesson() {
         queryClient.invalidateQueries({ queryKey: ["lessons", v.id] }),
         queryClient.invalidateQueries({ queryKey: LIST_KEY }),
       ]),
+  });
+}
+
+export function useUpdateSummary() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number; summary: LessonSummary }) => lessonsApi.updateSummary(v.id, v.summary),
+    onSuccess: (lesson, v) => {
+      queryClient.setQueryData(["lessons", v.id], lesson);
+      // the sidebar's "Upcoming" list reads due dates straight out of the session list
+      return queryClient.invalidateQueries({ queryKey: LIST_KEY });
+    },
   });
 }
 

@@ -100,7 +100,7 @@ const SIZES = {
   },
 } as const;
 
-function Section({
+export function Section({
   title,
   className,
   style,

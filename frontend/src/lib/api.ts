@@ -1,4 +1,4 @@
-import type { AppleCalendarStatus, ChunkResult, Lesson, Subject, SubjectColor, User } from "./types";
+import type { AppleCalendarStatus, ChunkResult, Lesson, LessonSummary, Subject, SubjectColor, User } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
@@ -63,6 +63,10 @@ export const lessonsApi = {
   finish: (id: number) => post<{ ok: true }>(`/lessons/${id}/finish`),
   // Write the summary again from the saved transcript (after a failure, or when it seems stuck).
   resummarize: (id: number) => post<{ ok: true }>(`/lessons/${id}/resummarize`),
+  // Hand-edit the summary (wording, or a due date the model missed or got wrong). Due dates flow straight
+  // into the calendar feed and Apple Calendar sync.
+  updateSummary: (id: number, summary: LessonSummary) =>
+    request<Lesson>(`/lessons/${id}/summary`, { method: "PATCH", body: JSON.stringify(summary) }),
   get: (id: number) => request<Lesson>(`/lessons/${id}`),
   list: () => request<Lesson[]>("/lessons"),
   clear: () => request<{ deleted: number }>("/lessons", { method: "DELETE" }),
