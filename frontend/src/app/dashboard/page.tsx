@@ -24,6 +24,7 @@ import { NewSessionDialog, type RecordingTarget } from "@/components/new-session
 import { ScrollFade } from "@/components/scroll-fade";
 import { SessionColumns } from "@/components/session-columns";
 import { SettingsDialog } from "@/components/settings-dialog";
+import { AskDialog } from "@/components/ask-dialog";
 import { SummaryEditor } from "@/components/summary-editor";
 import { SummaryStream } from "@/components/summary-stream";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -119,6 +120,8 @@ export default function DashboardPage() {
   // What the main area shows: sessions (recording, transcript, summary) or the documents library.
   const [view, setView] = useState<"sessions" | "library" | "review" | "ask">("sessions");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Ask in a small window over the notes (`draft` is the text selected in them)
+  const [askDialog, setAskDialog] = useState<{ open: boolean; draft?: string }>({ open: false });
   // the recording column can be collapsed so the summary takes the whole width
   const recorderPanel = usePanelRef();
   const [recorderCollapsed, setRecorderCollapsed] = useState(false);
@@ -719,7 +722,7 @@ export default function DashboardPage() {
             )}
 
             {lesson && lesson.status === "done" && panel === "study" && (
-              <StudyPanel source={{ kind: "lesson", id: lesson.id }} ready={!!summary && !summaryEmpty} />
+              <StudyPanel key={lesson.id} source={{ kind: "lesson", id: lesson.id }} ready={!!summary && !summaryEmpty} />
             )}
             {lesson && lesson.status === "done" && panel === "ask" && (
               <AskPanel
@@ -743,7 +746,11 @@ export default function DashboardPage() {
                 lessonId={lesson.id}
                 initial={lesson.notes}
                 initialFormat={lesson.notesFormat}
-                onAsk={() => setPanel("ask")}
+                onAsk={
+                  lesson.segments.length
+                    ? (selection) => setAskDialog({ open: true, draft: selection && `Explain this from class: \u201c${selection.slice(0, 600)}\u201d` })
+                    : undefined
+                }
               />
             )}
 
@@ -876,6 +883,20 @@ export default function DashboardPage() {
       </div>
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      {lesson && (
+        <AskDialog
+          key={`${lesson.id}-${askDialog.draft ?? ""}`}
+          open={askDialog.open}
+          onOpenChange={(open) => setAskDialog((d) => ({ ...d, open }))}
+          scope={{ lessonId: lesson.id }}
+          scopeLabel="this class"
+          initialDraft={askDialog.draft}
+          suggestions={[
+            ...(summary?.topics.slice(0, 2).map((t) => `Explain \u201c${t}\u201d simply, with an example from class`) ?? []),
+            "What is most likely to be on the exam?",
+          ]}
+        />
+      )}
 
       <CommandPalette
         open={paletteOpen}

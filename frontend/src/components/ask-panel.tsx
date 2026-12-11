@@ -96,6 +96,9 @@ export function AskPanel({
   suggestions = [],
   className,
   composerClassName,
+  initialDraft = "",
+  autoFocus = false,
+  compact = false,
 }: {
   scope: AskScope;
   /** "this class", "this document", "Biology 101"… */
@@ -104,15 +107,31 @@ export function AskPanel({
   className?: string;
   /** extra classes for the sticky question box (e.g. to line it up with something beside it) */
   composerClassName?: string;
+  /** text to start the question box with */
+  initialDraft?: string;
+  /** put the cursor in the question box straight away */
+  autoFocus?: boolean;
+  /** a shorter welcome, for the Ask window */
+  compact?: boolean;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    if (!autoFocus) return;
+    // after the window that holds it has opened and moved focus
+    const frame = requestAnimationFrame(() => {
+      const el = inputRef.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocus]);
   // Follow the answer as it streams, but only while the reader is at the bottom: scrolling up to reread stops it.
   const following = useRef(true);
   useEffect(() => {
@@ -192,11 +211,13 @@ export function AskPanel({
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="flex-1">
         {empty ? (
-          <div className="flex flex-col items-start gap-5 pt-2 pb-6">
-            <div className="flex items-center gap-2.5">
-              <Spark className="size-6" />
-              <h3 className="text-lg font-semibold tracking-[-0.02em]">What would you like to know?</h3>
-            </div>
+          <div className={cn("flex flex-col items-start gap-5 pt-2 pb-6", compact && "gap-3 pt-0 pb-4")}>
+            {!compact && (
+              <div className="flex items-center gap-2.5">
+                <Spark className="size-6" />
+                <h3 className="text-lg font-semibold tracking-[-0.02em]">What would you like to know?</h3>
+              </div>
+            )}
             <p className="max-w-md text-sm text-muted-foreground">
               Ask anything about {scopeLabel}. Answers come only from your own transcripts and documents, with
               numbered references, and are written on this computer.

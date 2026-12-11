@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chatJson, splitText } from "./llm.js";
+import { chat, chatJson, chatStream, splitText, type ChatMessage } from "./llm.js";
 
 // Study material made by the local model from a lecture or a document: a document summary, flashcards and a
 // practice quiz. Everything is grounded in the source text; the prompts forbid outside facts.
@@ -121,32 +121,74 @@ export interface StudySet {
 }
 
 // Enough of the source to ground the questions while leaving the model room to answer.
-const STUDY_SOURCE_CHARS = 30_000;
+const STUDY_SOURCE_CHARS = 24_000;
+
+/** What a study set reports while it is being written, so the cards can be shown as they arrive. */
+export type StudyProgress = { type: "card"; card: { front: string; back: string } } | { type: "quiz" };
+
+// A finished {"front": "...", "back": "..."} object in the streamed JSON (the schema keeps the keys in this order).
+const CARD = /\{\s*"front"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"back"\s*:\s*("(?:[^"\\]|\\.)*")\s*\}/g;
 
 /**
  * Flashcards and a multiple-choice quiz. `notes` is the summary (what matters), `source` the transcript or document
  * text (the details the answers come from).
+ *
+ * The answer is streamed: the model writes ~20 words a second on an M1 Pro, so a whole set takes most of a minute,
+ * but each card is shown (through `onProgress`) as soon as it is written. The finished set replaces them.
  */
-export async function makeStudySet(kind: "lecture" | "document", notes: string, source: string, signal?: AbortSignal): Promise<StudySet> {
-  const out = await chatJson(studyAnswerSchema, {
-    signal,
-    temperature: 0.3,
-    maxTokens: 3500,
-    messages: [
-      {
-        role: "system",
-        content:
-          `You make study material from a ${kind} for a student revising for an exam. ` +
-          "Return flashcards: 8 to 14 cards, each with a short question or term on the front and a precise answer of at most " +
-          "two sentences on the back; cover definitions, causes and effects, steps, numbers and comparisons, not trivia. " +
-          "Return quiz: 5 to 8 multiple-choice questions, each with exactly 4 options, `answer` as the 0-based index of the one " +
-          "correct option, and a one-sentence explanation of why it is right. Wrong options must be plausible but clearly wrong " +
-          "according to the source. Vary the position of the correct option. " +
-          "Use only facts from the source below; skip small talk, logistics and deadlines. Never invent facts.",
-      },
-      { role: "user", content: `Notes:\n${notes}\n\nSource:\n${source.slice(0, STUDY_SOURCE_CHARS)}` },
-    ],
-  });
+export async function makeStudySet(
+  kind: "lecture" | "document",
+  notes: string,
+  source: string,
+  signal?: AbortSignal,
+  onProgress?: (event: StudyProgress) => void
+): Promise<StudySet> {
+  const messages: ChatMessage[] = [
+    {
+      role: "system",
+      content:
+        `You make study material from a ${kind} for a student revising for an exam. ` +
+        "Return flashcards: 8 to 12 cards, each with a short question or term on the front and a precise answer of at most " +
+        "two sentences on the back; cover definitions, causes and effects, steps, numbers and comparisons, not trivia. " +
+        "Return quiz: 5 to 6 multiple-choice questions, each with exactly 4 short options, `answer` as the 0-based index of the one " +
+        "correct option, and a one-sentence explanation of why it is right. Wrong options must be plausible but clearly wrong " +
+        "according to the source. Vary the position of the correct option. " +
+        "Use only facts from the source below; skip small talk, logistics and deadlines. Never invent facts.",
+    },
+    { role: "user", content: `Notes:\n${notes}\n\nSource:\n${source.slice(0, STUDY_SOURCE_CHARS)}` },
+  ];
+  const options = { signal, temperature: 0.3, maxTokens: 3000, messages };
+
+  let out: z.infer<typeof studyAnswerSchema>;
+  try {
+    let text = "";
+    let shown = 0;
+    let quizStarted = false;
+    for await (const piece of chatStream({ ...options, format: z.toJSONSchema(studyAnswerSchema) })) {
+      text += piece;
+      if (!onProgress) continue;
+      const cards = [...text.matchAll(CARD)];
+      for (const match of cards.slice(shown)) {
+        try {
+          onProgress({ type: "card", card: { front: JSON.parse(match[1]), back: JSON.parse(match[2]) } });
+        } catch {
+          // a card that isn't valid JSON is left for the final parse to drop
+        }
+      }
+      shown = cards.length;
+      if (!quizStarted && text.includes('"quiz"')) {
+        quizStarted = true;
+        onProgress({ type: "quiz" });
+      }
+    }
+    out = studyAnswerSchema.parse(JSON.parse(text));
+  } catch (err) {
+    // only an answer that didn't parse (rare with a schema; usually cut off at the length limit) is asked for again,
+    // once, without streaming and with more room
+    if (signal?.aborted || !(err instanceof SyntaxError || err instanceof z.ZodError)) throw err;
+    const text = await chat({ ...options, format: z.toJSONSchema(studyAnswerSchema), temperature: 0.4, maxTokens: 4500 });
+    out = studyAnswerSchema.parse(JSON.parse(text));
+  }
   const flashcards = unique(
     out.flashcards.filter((c) => c.front.trim() && c.back.trim()),
     (c) => c.front,

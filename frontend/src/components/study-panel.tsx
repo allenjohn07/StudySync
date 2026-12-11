@@ -32,15 +32,32 @@ export function StudyPanel({ source, ready, className }: { source: StudySource; 
   }
 
   if (make.isPending) {
+    const { cards, quiz } = make.draft;
     return (
-      <div className={cn("flex flex-col items-start gap-3 py-6", className)}>
-        <div className="flex items-center gap-2.5">
+      <div className={cn("flex flex-col gap-4 py-2", className)}>
+        <div className="flex items-center gap-2.5" role="status">
           <Spark active className="size-5" />
           <p className="text-[15px] font-medium">
-            <ShimmeringText text="Writing flashcards and questions…" />
+            <ShimmeringText
+              text={quiz ? "Writing quiz questions…" : cards.length ? `Writing flashcards… ${cards.length} so far` : "Reading your notes…"}
+            />
           </p>
         </div>
-        <p className="text-sm text-muted-foreground">This takes about half a minute on your computer.</p>
+        {cards.length === 0 ? (
+          <p className="text-sm text-muted-foreground">The first card shows up here in a few seconds.</p>
+        ) : (
+          <ol className="flex flex-col gap-2">
+            {cards.map((card, i) => (
+              <li
+                key={i}
+                className="animate-in fade-in-0 slide-in-from-bottom-1 rounded-xl border border-border bg-card px-4 py-3 duration-300 dark:bg-white/[0.03]"
+              >
+                <p className="text-[14.5px] leading-snug font-medium">{card.front}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{card.back}</p>
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
     );
   }

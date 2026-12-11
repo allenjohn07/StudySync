@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 
 // Speech to text with whisper.cpp.
 //
-// The model is kept loaded in a `whisper-server` child process: the live recording sends a preview every ~1.5 s, and
+// The model is kept loaded in a `whisper-server` child process: the live recording sends a preview every second, and
 // loading a 574 MB model for each of those (what `whisper-cli` does) costs more than transcribing the audio itself.
 // If the server can't be started, every call falls back to `whisper-cli`, which needs nothing running.
 //
@@ -178,6 +178,8 @@ export interface TranscribeOptions {
   accurate?: boolean;
   /** Stops the work (an upload that was cancelled). */
   signal?: AbortSignal;
+  /** Times for each segment are needed (uploaded files); without them a live piece is transcribed about twice as fast. */
+  timed?: boolean;
 }
 
 export interface TimedText {
@@ -193,7 +195,9 @@ async function toWav(input: string, wav: string) {
 async function viaServer(url: string, wav: string, opts: TranscribeOptions): Promise<TimedText[]> {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(await readFile(wav))]), "audio.wav");
-  form.append("response_format", "verbose_json");
+  // Per-segment times cost whisper-server about as much again as the transcription itself (it works out token
+  // timestamps for them), so they're only asked for when they are used: uploaded files. A live piece needs the text.
+  form.append("response_format", opts.timed ? "verbose_json" : "json");
   form.append("temperature", "0");
   if (opts.prompt) form.append("prompt", opts.prompt);
   if (opts.accurate) {
@@ -208,6 +212,7 @@ async function viaServer(url: string, wav: string, opts: TranscribeOptions): Pro
   if (!res.ok) throw new Error(`whisper-server returned ${res.status}`);
   const body = (await res.json()) as { segments?: { start: number; end: number; text: string }[]; text?: string; error?: string };
   if (body.error) throw new Error(`whisper-server: ${body.error}`);
+  if (!opts.timed) return body.text ? [{ start: 0, end: 0, text: body.text }] : [];
   return (body.segments ?? []).map((s) => ({ start: s.start, end: s.end, text: s.text }));
 }
 
@@ -237,6 +242,8 @@ async function viaCli(wav: string, outBase: string, opts: TranscribeOptions): Pr
 }
 
 async function transcribeWav(wav: string, dir: string, opts: TranscribeOptions): Promise<TimedText[]> {
+  // the server this call used: a live piece and an upload can run at once, and only one of them may replace it
+  const ready = serverReady;
   const url = await server();
   if (url) {
     try {
@@ -244,7 +251,7 @@ async function transcribeWav(wav: string, dir: string, opts: TranscribeOptions):
     } catch (err) {
       if (opts.signal?.aborted) throw err;
       // the server went away (crashed, or was stopped): start a new one for the next piece
-      if (!(await isUp())) serverReady = null;
+      if (serverReady === ready && !(await isUp())) serverReady = null;
       console.warn("whisper-server failed, falling back to whisper-cli:", err instanceof Error ? err.message : err);
     }
   }
@@ -321,7 +328,7 @@ export async function splitAudio(input: string, dir: string, signal?: AbortSigna
 export async function transcribePiece(wav: string, opts: TranscribeOptions = {}): Promise<TimedText[]> {
   const dir = await mkdtemp(join(tmpdir(), "studysync-"));
   try {
-    return await transcribeWav(wav, dir, { accurate: true, ...opts });
+    return await transcribeWav(wav, dir, { accurate: true, timed: true, ...opts });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

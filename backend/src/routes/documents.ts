@@ -11,6 +11,7 @@ import db, { type DocumentRow } from "../db.js";
 import { DOCUMENT_TYPES, extract } from "../services/extract.js";
 import { enqueue } from "../services/queue.js";
 import { deleteCards, syncCards } from "../services/review.js";
+import { streamStudySet } from "./study-stream.js";
 import { ankiTsv, makeStudySet, summarizeDocument, type DocumentSummary } from "../services/study.js";
 
 // Course documents (slides, readings, handouts): uploaded, their text extracted, and a study summary written by
@@ -223,22 +224,20 @@ documents.get("/:id/study", (c) => {
   return c.json(row.study ? JSON.parse(row.study) : null);
 });
 
-documents.post("/:id/study", async (c) => {
+documents.post("/:id/study", (c) => {
   const id = Number(c.req.param("id"));
   const row = find(id);
   if (!row) return c.json({ error: "Document not found" }, 404);
   if (!row.summary || !row.text) return c.json({ error: "Wait until the document has been read" }, 409);
   const summary = JSON.parse(row.summary) as DocumentSummary;
   const notes = [summary.overview, ...summary.keyPoints, ...summary.keyTerms.map((k) => `${k.term}: ${k.definition}`)].join("\n");
-  try {
-    const set = await enqueue(() => makeStudySet("document", notes, row.text!));
-    if (!find(id)) return c.json({ error: "Document not found" }, 404);
+  return streamStudySet(c, async (onProgress) => {
+    const set = await enqueue(() => makeStudySet("document", notes, row.text!, undefined, onProgress));
+    if (!find(id)) return null;
     db.prepare("UPDATE documents SET study = ? WHERE id = ?").run(JSON.stringify(set), id);
     syncCards("document", id, set.flashcards);
-    return c.json(set);
-  } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
-  }
+    return set;
+  });
 });
 
 documents.get("/:id/flashcards.txt", (c) => {

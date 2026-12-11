@@ -8,7 +8,7 @@ const BAR_COUNT = 33;
 const SEGMENT_MS = 4000;
 // While a piece is being recorded, a growing preview of it is sent this often, so words appear
 // about this long after they are spoken instead of only when the whole piece ends.
-const PREVIEW_MS = 1500;
+const PREVIEW_MS = 1000;
 const MIN_SEGMENT_MS = 700;
 
 type OnChunk = (audio: Blob, seq: number, startSec: number, final: boolean) => Promise<void>;

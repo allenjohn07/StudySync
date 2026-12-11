@@ -14,6 +14,9 @@ export const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS ?? 180_000
 // Tokens of context. 12k holds ~25 minutes of lecture plus the instructions and the answer, and keeps the model plus
 // its cache around 7 GB, leaving room for Whisper and the browser on a 16 GB machine.
 export const OLLAMA_NUM_CTX = Number(process.env.OLLAMA_NUM_CTX ?? 12_288);
+// How long Ollama keeps the model loaded after a call. Its default (5 minutes) means the first flashcards or question
+// after a break waits for the 5 GB model to load again; 30 minutes covers a class plus the revision after it.
+const OLLAMA_KEEP_ALIVE = process.env.OLLAMA_KEEP_ALIVE ?? "30m";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -42,6 +45,7 @@ function requestBody(opts: ChatOptions, stream: boolean) {
   return JSON.stringify({
     model: OLLAMA_MODEL,
     stream,
+    keep_alive: OLLAMA_KEEP_ALIVE,
     ...(THINKS.test(OLLAMA_MODEL) ? { think: false } : {}),
     ...(opts.format ? { format: opts.format } : {}),
     options: {

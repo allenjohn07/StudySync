@@ -95,7 +95,7 @@ export const lessonsApi = {
   saveNotes: (id: number, notes: string) =>
     request<{ ok: true }>(`/lessons/${id}/notes`, { method: "PUT", body: JSON.stringify({ notes, format: "markdown" }) }),
   study: (id: number) => request<StudySet | null>(`/lessons/${id}/study`),
-  makeStudy: (id: number) => post<StudySet>(`/lessons/${id}/study`),
+  makeStudy: (id: number, onEvent: (event: StudyEvent) => void) => makeStudySet(`/lessons/${id}/study`, onEvent),
   exportUrl: (id: number) => `${API_URL}/lessons/${id}/export.md`,
   flashcardsUrl: (id: number) => `${API_URL}/lessons/${id}/flashcards.txt`,
   list: () => request<Lesson[]>("/lessons"),
@@ -132,7 +132,7 @@ export const documentsApi = {
   resummarize: (id: number) => post<{ ok: true }>(`/documents/${id}/resummarize`),
   remove: (id: number) => request<void>(`/documents/${id}`, { method: "DELETE" }),
   study: (id: number) => request<StudySet | null>(`/documents/${id}/study`),
-  makeStudy: (id: number) => post<StudySet>(`/documents/${id}/study`),
+  makeStudy: (id: number, onEvent: (event: StudyEvent) => void) => makeStudySet(`/documents/${id}/study`, onEvent),
   fileUrl: (id: number, download = false) => `${API_URL}/documents/${id}/file${download ? "?download=1" : ""}`,
   flashcardsUrl: (id: number) => `${API_URL}/documents/${id}/flashcards.txt`,
 };
@@ -197,6 +197,26 @@ async function streamEvents<E>(path: string, body: unknown, onEvent: (event: E) 
       if (line) onEvent(JSON.parse(line) as E);
     }
   }
+}
+
+/** What the backend streams while a study set is written: each card as it's ready, then the saved set. */
+export type StudyEvent =
+  | { type: "card"; card: StudySet["flashcards"][number] }
+  | { type: "quiz" }
+  | { type: "done"; set: StudySet }
+  | { type: "error"; error: string };
+
+/** Streams a study set being written and resolves to the finished one. */
+async function makeStudySet(path: string, onEvent: (event: StudyEvent) => void): Promise<StudySet> {
+  let set: StudySet | null = null;
+  let error = "The connection closed before the flashcards were finished";
+  await streamEvents<StudyEvent>(path, {}, (event) => {
+    if (event.type === "done") set = event.set;
+    else if (event.type === "error") error = event.error;
+    onEvent(event);
+  });
+  if (!set) throw new ApiError(502, error);
+  return set;
 }
 
 export interface StudyGuide {

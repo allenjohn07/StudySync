@@ -145,7 +145,7 @@ deletes your existing sessions first.
 ## How it works
 
 ```
-Browser ── audio in ~4 s pieces, plus a live preview every 1.5 s ──▶ POST /api/lessons/:id/chunks
+Browser ── audio in ~4 s pieces, plus a live preview every second ──▶ POST /api/lessons/:id/chunks
                                                                           │
 Backend (Hono) ── ffmpeg ─▶ 16 kHz mono WAV ─▶ whisper.cpp ─▶ transcript lines ─▶ SQLite
                                                                           │
@@ -240,14 +240,14 @@ All routes are served under `/api`, except the health check.
 | `DELETE` | `/api/lessons` | Delete every session (refused while one is recording or processing) |
 | `POST` | `/api/lessons/upload` | Add a recording (multipart: `file`, `subjectId?`, `title?`). Returns `{ id }`; poll for `progress` |
 | `PUT` | `/api/lessons/:id/notes` | Save your notes. Body: `{ notes }` |
-| `GET` / `POST` | `/api/lessons/:id/study` | Get / make flashcards and a quiz |
+| `GET` / `POST` | `/api/lessons/:id/study` | Get / make flashcards and a quiz. POST streams NDJSON: each card as it is written, then the saved set |
 | `GET` | `/api/lessons/:id/flashcards.txt` | Flashcards for Anki or Quizlet |
 | `GET` | `/api/lessons/:id/export.md` | The session as Markdown |
 | `GET` / `POST` | `/api/documents` | List documents / upload one (multipart: `file`, `subjectId?`, `lessonId?`) |
 | `GET` / `PATCH` / `DELETE` | `/api/documents/:id` | One document (with its text) / rename or move / delete |
 | `GET` | `/api/documents/:id/file` | The original file (`?download=1` to download) |
 | `POST` | `/api/documents/:id/resummarize` | Read and summarize it again |
-| `GET` / `POST` | `/api/documents/:id/study` | Flashcards and a quiz for a document |
+| `GET` / `POST` | `/api/documents/:id/study` | Flashcards and a quiz for a document (POST streams like the session one) |
 | `POST` | `/api/ask` | Ask a question. Body: `{ question, lessonId? \| documentId? \| subjectId?, history? }`. Streams NDJSON |
 | `GET` | `/api/guides/:subjectId` | The saved study guide for a subject (`unsorted` for sessions without one), or `null` |
 | `POST` | `/api/guides/:subjectId` | Write the study guide again. Streams NDJSON; the finished guide is saved |

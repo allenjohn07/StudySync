@@ -91,8 +91,8 @@ export function NotesPanel({
   initial: string;
   /** "text": notes from before the editor, shown line by line as written (not read as Markdown) */
   initialFormat: "markdown" | "text";
-  /** opens Ask for this session */
-  onAsk?: () => void;
+  /** opens Ask for this session; `selection` is the text selected in the notes, if any */
+  onAsk?: (selection?: string) => void;
   className?: string;
 }) {
   const [text, setText] = useState(initial);
@@ -208,7 +208,7 @@ export function NotesPanel({
       </div>
 
       {editor && <Outline editor={editor} />}
-      {editor && <SelectionMenu editor={editor} />}
+      {editor && <SelectionMenu editor={editor} onAsk={onAsk} />}
       <EditorContent editor={editor} className="min-h-[320px] flex-1 cursor-text" onClick={() => editor?.commands.focus()} />
       {editor && <Toolbar editor={editor} onAsk={onAsk} />}
     </div>
@@ -295,7 +295,7 @@ function Menu({ label, trigger, children }: { label: string; trigger: React.Reac
 }
 
 /** The pill at the bottom of the notes, like a document editor's: block type, lists, tables, inserts, more. */
-function Toolbar({ editor, onAsk }: { editor: Editor; onAsk?: () => void }) {
+function Toolbar({ editor, onAsk }: { editor: Editor; onAsk?: (selection?: string) => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -394,7 +394,7 @@ function Toolbar({ editor, onAsk }: { editor: Editor; onAsk?: () => void }) {
             <span className="mx-1 h-5 w-px bg-border" />
             <button
               type="button"
-              onClick={onAsk}
+              onClick={() => onAsk(selectedText(editor))}
               className="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.97]"
             >
               <Spark className="size-3.5" /> Ask
@@ -408,8 +408,15 @@ function Toolbar({ editor, onAsk }: { editor: Editor; onAsk?: () => void }) {
 
 // ─── selection menu ─────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Bold, italic, strike, code and headings for the selected text. */
-function SelectionMenu({ editor }: { editor: Editor }) {
+/** The selected text in the notes, or undefined when nothing is selected. */
+function selectedText(editor: Editor) {
+  const { from, to } = editor.state.selection;
+  const text = editor.state.doc.textBetween(from, to, "\n").trim();
+  return text || undefined;
+}
+
+/** Bold, italic, strike, code and headings for the selected text, and Ask about it. */
+function SelectionMenu({ editor, onAsk }: { editor: Editor; onAsk?: (selection?: string) => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -443,6 +450,19 @@ function SelectionMenu({ editor }: { editor: Editor }) {
       <ToolButton label="Heading" active={s.h2} onClick={() => chain().toggleHeading({ level: 2 }).run()}>
         <Heading2 />
       </ToolButton>
+      {onAsk && (
+        <>
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onAsk(selectedText(editor))}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-[background-color,transform] duration-150 hover:bg-accent active:scale-[0.97]"
+          >
+            <Spark className="size-3.5" /> Ask
+          </button>
+        </>
+      )}
     </BubbleMenu>
   );
 }

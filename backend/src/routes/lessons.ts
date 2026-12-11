@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { bodyLimit } from "hono/body-limit";
 import { PIECE_SECONDS, joinSegments, splitAudio, transcribe, transcribePiece, warmUpWhisper, type TimedText } from "../services/transcribe.js";
-import { enqueue } from "../services/queue.js";
+import { streamStudySet } from "./study-stream.js";
+import { enqueue, enqueueLive, liveIdle } from "../services/queue.js";
 import { lessonMarkdown } from "../services/export.js";
 import { ankiTsv, makeStudySet } from "../services/study.js";
 import { deleteCards, syncCards } from "../services/review.js";
@@ -82,7 +83,7 @@ function cleanText(text: string) {
   return cleaned;
 }
 
-// While recording, the browser sends a growing preview of the current piece every ~1.5 s ("interim"),
+// While recording, the browser sends a growing preview of the current piece every second ("interim"),
 // then the finished piece ("final"). Only the newest request for a piece is worth transcribing.
 const latestRequest = new Map<string, number>();
 const finalized = new Set<string>();
@@ -403,8 +404,8 @@ lessons.get("/:id/study", (c) => {
   return c.json(row.study ? JSON.parse(row.study) : null);
 });
 
-// Flashcards and a practice quiz from the session's summary and transcript (written again on each request).
-lessons.post("/:id/study", async (c) => {
+// Flashcards and a practice quiz from the session's summary and transcript (written again on each request), streamed.
+lessons.post("/:id/study", (c) => {
   const id = Number(c.req.param("id"));
   const row = findLesson(id);
   if (!row) return c.json({ error: "Lesson not found" }, 404);
@@ -416,15 +417,13 @@ lessons.post("/:id/study", async (c) => {
     ...summary.keyPoints,
     ...summary.keyTerms.map((k) => `${k.term}: ${k.definition}`),
   ].join("\n");
-  try {
-    const set = await enqueue(() => makeStudySet("lecture", notes, transcript));
-    if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);
+  return streamStudySet(c, async (onProgress) => {
+    const set = await enqueue(() => makeStudySet("lecture", notes, transcript, undefined, onProgress));
+    if (!findLesson(id)) return null;
     db.prepare("UPDATE lessons SET study = ? WHERE id = ?").run(JSON.stringify(set), id);
     syncCards("lesson", id, set.flashcards);
-    return c.json(set);
-  } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
-  }
+    return set;
+  });
 });
 
 // Flashcards as a file Anki or Quizlet can import.
@@ -532,7 +531,7 @@ lessons.post("/:id/chunks", async (c) => {
   latestRequest.set(key, version);
 
   const buffer = Buffer.from(await audio.arrayBuffer());
-  const result = await enqueue(() => transcribeChunk(id, seq, start, buffer, isFinal, version));
+  const result = await enqueueLive(() => transcribeChunk(id, seq, start, buffer, isFinal, version));
   return c.json({ seq, start, final: isFinal, ...result });
 });
 
@@ -545,7 +544,11 @@ lessons.post("/:id/finish", (c) => {
 
   db.prepare("UPDATE lessons SET status = 'processing', stage = 'transcribing' WHERE id = ?").run(id);
   const run = startRun(id);
-  enqueue(() => summarizeLesson(id, run));
+  // after the last live pieces, which have their own line (see enqueueLive)
+  enqueue(async () => {
+    await liveIdle();
+    return summarizeLesson(id, run);
+  });
   return c.json({ ok: true });
 });
 
