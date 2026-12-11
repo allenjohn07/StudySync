@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,9 +28,9 @@ const THREADS = String(process.env.WHISPER_THREADS ?? 8);
 
 const vadArgs = () => (existsSync(VAD_MODEL) ? ["--vad", "-vm", VAD_MODEL] : []);
 
-function run(cmd: string, args: string[]): Promise<void> {
+function run(cmd: string, args: string[], signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"], signal });
     let stderr = "";
     child.stderr.on("data", (d) => (stderr += d));
     child.on("error", (err) => reject(new Error(`Could not run ${cmd}: ${err.message}`)));
@@ -61,6 +61,18 @@ let serverFailedAt = 0;
 const RETRY_AFTER_MS = 60_000;
 
 const serverUrl = `http://127.0.0.1:${SERVER_PORT}`;
+// The pid of the server this app started, so one left running by a backend that was killed hard can be stopped.
+const PID_FILE = join(tmpdir(), `studysync-whisper-${SERVER_PORT}.pid`);
+
+function stopLeftover() {
+  try {
+    const pid = Number(readFileSync(PID_FILE, "utf8"));
+    if (pid > 0) process.kill(pid);
+  } catch {
+    // no leftover, or it already exited
+  }
+  rmSync(PID_FILE, { force: true });
+}
 
 async function isUp() {
   try {
@@ -73,7 +85,12 @@ async function isUp() {
 
 function startServer(): Promise<string | null> {
   return (async () => {
-    // A server left over from an earlier run of the backend (e.g. `tsx watch` restarted it) is reused.
+    // A server left over from an earlier run of this backend is stopped: it may have been started with other
+    // settings, and nothing would stop it when the app closes. One that someone else runs on the port is used as is.
+    if (existsSync(PID_FILE)) {
+      stopLeftover();
+      for (let i = 0; i < 20 && (await isUp()); i++) await new Promise((r) => setTimeout(r, 100));
+    }
     if (await isUp()) return serverUrl;
     if (!existsSync(MODEL)) return null;
     const child = spawn(
@@ -82,6 +99,7 @@ function startServer(): Promise<string | null> {
       { stdio: ["ignore", "ignore", "pipe"] }
     );
     serverProcess = child;
+    if (child.pid) writeFileSync(PID_FILE, String(child.pid));
     let failed = false;
     child.stderr?.on("data", () => {}); // drain, or the pipe fills and the server blocks
     child.on("error", () => (failed = true));
@@ -123,17 +141,15 @@ export function warmUpWhisper() {
   void server();
 }
 
-function stopServer() {
-  serverProcess?.kill();
+/** Stops the whisper-server this app started (called on exit and on Ctrl+C, see index.ts). */
+export function stopWhisper() {
+  if (serverProcess) {
+    serverProcess.kill();
+    rmSync(PID_FILE, { force: true });
+  }
   serverProcess = null;
 }
-process.on("exit", stopServer);
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    stopServer();
-    process.exit(0);
-  });
-}
+process.on("exit", stopWhisper);
 
 // ─── transcription ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -145,6 +161,8 @@ export interface TranscribeOptions {
   prompt?: string;
   /** Beam search (slower, a little more accurate) for finished pieces; greedy decoding for live previews. */
   accurate?: boolean;
+  /** Stops the work (an upload that was cancelled). */
+  signal?: AbortSignal;
 }
 
 export interface TimedText {
@@ -167,7 +185,11 @@ async function viaServer(url: string, wav: string, opts: TranscribeOptions): Pro
     form.append("beam_size", "5");
     form.append("best_of", "5");
   }
-  const res = await fetch(`${url}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(10 * 60_000) });
+  const res = await fetch(`${url}/inference`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.any([AbortSignal.timeout(10 * 60_000), ...(opts.signal ? [opts.signal] : [])]),
+  });
   if (!res.ok) throw new Error(`whisper-server returned ${res.status}`);
   const body = (await res.json()) as { segments?: { start: number; end: number; text: string }[]; text?: string; error?: string };
   if (body.error) throw new Error(`whisper-server: ${body.error}`);
@@ -192,7 +214,7 @@ async function viaCli(wav: string, outBase: string, opts: TranscribeOptions): Pr
     ...(opts.prompt ? ["--prompt", opts.prompt] : []),
     ...vadArgs(),
     "-nf",
-  ]);
+  ], opts.signal);
   const json = JSON.parse(await readFile(`${outBase}.json`, "utf8")) as {
     transcription?: { offsets: { from: number; to: number }; text: string }[];
   };
@@ -205,6 +227,9 @@ async function transcribeWav(wav: string, dir: string, opts: TranscribeOptions):
     try {
       return await viaServer(url, wav, opts);
     } catch (err) {
+      if (opts.signal?.aborted) throw err;
+      // the server went away (crashed, or was stopped): start a new one for the next piece
+      if (!(await isUp())) serverReady = null;
       console.warn("whisper-server failed, falling back to whisper-cli:", err instanceof Error ? err.message : err);
     }
   }
@@ -253,7 +278,7 @@ export async function audioDuration(path: string): Promise<number> {
 export const PIECE_SECONDS = 180;
 
 /** Cuts an uploaded file into 16 kHz mono wav pieces of PIECE_SECONDS in `dir`; returns their paths in order. */
-export async function splitAudio(input: string, dir: string): Promise<string[]> {
+export async function splitAudio(input: string, dir: string, signal?: AbortSignal): Promise<string[]> {
   await run(FFMPEG, [
     "-y",
     "-i",
@@ -270,7 +295,7 @@ export async function splitAudio(input: string, dir: string): Promise<string[]> 
     "-segment_time",
     String(PIECE_SECONDS),
     join(dir, "piece-%04d.wav"),
-  ]);
+  ], signal);
   return (await readdir(dir))
     .filter((f) => /^piece-\d+\.wav$/.test(f))
     .sort()

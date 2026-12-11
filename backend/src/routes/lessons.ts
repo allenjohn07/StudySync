@@ -5,7 +5,10 @@ import { scheduleAppleSync } from "../services/apple-calendar.js";
 import { mergeSummaries } from "../services/merge.js";
 import { summarize, type Summary } from "../services/summarize.js";
 import { DEFAULT_TITLE, titleFromSummary } from "../services/titles.js";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { bodyLimit } from "hono/body-limit";
@@ -279,7 +282,7 @@ lessons.post("/", async (c) => {
 // ─── uploaded recordings ─────────────────────────────────────────────────────────────────────────────────────────
 
 const AUDIO_EXTENSIONS = new Set([".mp3", ".m4a", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".mov", ".mkv", ".aiff", ".aif", ".caf", ".wma", ".amr", ".3gp"]);
-const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB: about 2 hours of video, or many hours of audio
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024; // 500 MB: hours of audio, or a lecture video
 
 /**
  * Whisper's segments are a few seconds each; the transcript reads better in lines of a sentence or two. Joins them
@@ -311,7 +314,8 @@ function toLines(segments: TimedText[]): TimedText[] {
 async function processUpload(id: number, file: string, dir: string, run: Run) {
   const isCurrent = () => runs.get(id) === run;
   try {
-    const pieces = await enqueue(() => splitAudio(file, dir));
+    const pieces = await enqueue(() => (isCurrent() ? splitAudio(file, dir, run.controller.signal) : Promise.resolve([])));
+    if (!isCurrent()) return;
     await rm(file, { force: true });
     if (!pieces.length) throw new Error("No audio was found in this file");
 
@@ -319,7 +323,9 @@ async function processUpload(id: number, file: string, dir: string, run: Run) {
     for (const [i, piece] of pieces.entries()) {
       if (!isCurrent() || !findLesson(id)) return;
       const offset = i * PIECE_SECONDS;
-      const segments = await enqueue(() => transcribePiece(piece, { prompt: whisperPrompt(id, seq) }));
+      const segments = await enqueue(() =>
+        isCurrent() ? transcribePiece(piece, { prompt: whisperPrompt(id, seq), signal: run.controller.signal }) : Promise.resolve([])
+      );
       await rm(piece, { force: true });
       if (!isCurrent() || !findLesson(id)) return; // cancelled while this piece was being transcribed
       for (const line of toLines(segments)) {
@@ -346,7 +352,7 @@ async function processUpload(id: number, file: string, dir: string, run: Run) {
 // live one. Answers at once with the new session's id; its status and progress are then polled.
 lessons.post(
   "/upload",
-  bodyLimit({ maxSize: MAX_UPLOAD_BYTES, onError: (c) => c.json({ error: "That file is too large (the limit is 1 GB)" }, 413) }),
+  bodyLimit({ maxSize: MAX_UPLOAD_BYTES, onError: (c) => c.json({ error: "That file is too large (the limit is 500 MB)" }, 413) }),
   async (c) => {
     const form = await c.req.parseBody();
     const file = form["file"];
@@ -365,7 +371,8 @@ lessons.post(
     // the extension is only kept if it's a known one (never a path from the client)
     const dir = await mkdtemp(join(tmpdir(), "studysync-upload-"));
     const path = join(dir, `upload${AUDIO_EXTENSIONS.has(ext) ? ext : ""}`);
-    await writeFile(path, Buffer.from(await file.arrayBuffer()));
+    // streamed to disk rather than copied into another buffer: the file can be hundreds of megabytes
+    await pipeline(Readable.fromWeb(file.stream() as import("node:stream/web").ReadableStream), createWriteStream(path));
 
     const { lastInsertRowid } = db
       .prepare(

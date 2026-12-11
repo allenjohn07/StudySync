@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { existsSync, mkdirSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { extname, join, resolve } from "node:path";
 import { z } from "zod";
 import db, { type DocumentRow } from "../db.js";
@@ -135,10 +138,16 @@ documents.post(
       .run(name, ext, file.size, subjectId, lessonId);
     const id = Number(lastInsertRowid);
     try {
-      await writeFile(filePath({ id, ext }), Buffer.from(await file.arrayBuffer()));
+      await pipeline(Readable.fromWeb(file.stream() as import("node:stream/web").ReadableStream), createWriteStream(filePath({ id, ext })));
     } catch (err) {
       db.prepare("DELETE FROM documents WHERE id = ?").run(id);
+      await rm(filePath({ id, ext }), { force: true });
       throw err;
+    }
+    // deleted while it was being saved
+    if (!find(id)) {
+      await rm(filePath({ id, ext }), { force: true });
+      return c.json({ error: "Document not found" }, 404);
     }
     void readDocument(id);
     return c.json(serialize(find(id)!), 201);
@@ -195,8 +204,11 @@ documents.get("/:id/file", async (c) => {
   return c.body(new Uint8Array(await readFile(filePath(row))), 200, {
     "Content-Type": DOCUMENT_TYPES[row.ext] ?? "application/octet-stream",
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${filename}`,
-    // the file is shown inside the app's own page only
-    "Content-Security-Policy": "sandbox",
+    // An HTML handout can't run scripts or fetch anything (no tracking pixels). PDFs get no sandbox: the browser's
+    // PDF viewer doesn't work inside one.
+    ...(row.ext === ".pdf"
+      ? {}
+      : { "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" }),
     "X-Content-Type-Options": "nosniff",
   });
 });

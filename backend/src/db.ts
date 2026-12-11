@@ -156,6 +156,10 @@ addColumn("progress", "INTEGER");
 addColumn("study", "TEXT");
 addColumn("notes", "TEXT");
 
+// A restart in the middle of a recording or processing would leave a lesson stuck forever. The cleanup below runs in
+// one transaction; documents attached to a session that is removed stay, unattached (foreign keys are enforced).
+db.exec("BEGIN");
+try {
 // A restart in the middle of a recording or processing would leave a lesson stuck forever.
 // A session that already had a summary (it was being continued) goes back to how it was: the
 // unfinished new part is dropped, the earlier transcript and summary are kept.
@@ -169,9 +173,15 @@ db.exec(`
 
 // Failed sessions are not kept, and neither are new ones a restart left stuck (their transcript lines go with them).
 db.exec(`
+  UPDATE documents SET lesson_id = NULL WHERE lesson_id IN (SELECT id FROM lessons WHERE status IN ('error', 'recording', 'processing'));
   DELETE FROM segments WHERE lesson_id IN (SELECT id FROM lessons WHERE status IN ('error', 'recording', 'processing'));
   DELETE FROM lessons WHERE status IN ('error', 'recording', 'processing');
 `);
+db.exec("COMMIT");
+} catch (err) {
+  db.exec("ROLLBACK");
+  throw err;
+}
 
 // A document whose summary was interrupted by a restart: it keeps its text, so it is marked failed and can be retried.
 db.exec(`UPDATE documents SET status = 'error', progress = NULL, error = 'Interrupted by a restart' WHERE status = 'processing'`);

@@ -141,6 +141,20 @@ export function hasSources(scope: AskScope) {
   return sourcesFor(scope).length > 0;
 }
 
+// Earlier turns are kept to a budget so they never push the passages out of the context window.
+const HISTORY_CHARS = 5000;
+function recent(history: { role: "user" | "assistant"; content: string }[]) {
+  const out: typeof history = [];
+  let size = 0;
+  for (const turn of history.slice(-6).reverse()) {
+    const content = turn.content.slice(0, 2500);
+    if (size + content.length > HISTORY_CHARS) break;
+    out.unshift({ ...turn, content });
+    size += content.length;
+  }
+  return out;
+}
+
 /** Streams the answer. `history` is the earlier turns of this conversation (question, answer, …). */
 export function answer(question: string, passages: Passage[], history: { role: "user" | "assistant"; content: string }[], signal?: AbortSignal) {
   const context = passages.map((p) => `[${p.n}] (${p.kind}: ${p.title})\n${p.text}`).join("\n\n");
@@ -156,7 +170,7 @@ export function answer(question: string, passages: Passage[], history: { role: "
         "and simple formulas. Transcripts come from speech recognition and may have misheard words; read past obvious errors.\n\n" +
         `Passages:\n${context}`,
     },
-    ...history.slice(-6),
+    ...recent(history),
     { role: "user", content: question },
   ];
   return chatStream({ messages, signal, temperature: 0.2, maxTokens: 900 });

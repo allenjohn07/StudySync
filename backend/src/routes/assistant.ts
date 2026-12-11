@@ -3,7 +3,7 @@ import { stream } from "hono/streaming";
 import { z } from "zod";
 import { answer, hasSources, retrieve } from "../services/ask.js";
 import { llmStatus } from "../services/llm.js";
-import { queueLength } from "../services/queue.js";
+import { enqueue, queueLength } from "../services/queue.js";
 import { findResources } from "../services/resources.js";
 
 // Ask questions about your material, find reading for a topic, and the app's own health.
@@ -43,7 +43,12 @@ assistant.post("/ask", async (c) => {
       sources: passages.map((p) => ({ n: p.n, kind: p.kind, id: p.id, title: p.title, excerpt: p.text.slice(0, 280) })),
     });
     try {
-      for await (const piece of answer(question, passages, history, controller.signal)) await send({ type: "text", text: piece });
+      // through the queue like every other model call, so it never competes with Whisper or a summary for memory,
+      // and a summary's timeout never runs while it waits behind an answer
+      await enqueue(async () => {
+        if (controller.signal.aborted) return;
+        for await (const piece of answer(question, passages, history, controller.signal)) await send({ type: "text", text: piece });
+      });
       await send({ type: "done" });
     } catch (err) {
       if (!controller.signal.aborted) await send({ type: "error", error: err instanceof Error ? err.message : String(err) });

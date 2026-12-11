@@ -5,7 +5,7 @@
 //   4. downloads the voice-activity model (~1 MB) that stops Whisper inventing words over silence
 //   5. pulls the Ollama summary model (~5 GB)
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -106,6 +106,15 @@ else {
     rmSync(`${vadPath}.part`, { force: true });
     warn(`Download failed (${err.message}). Transcription still works without it; run npm run setup again to retry.`);
   }
+}
+
+// An existing backend/.env may name another model (e.g. the older default llama3.2:3b); that one is what's used.
+let envModel = null;
+try {
+  envModel = readFileSync(join(root, "backend", ".env"), "utf8").match(/^OLLAMA_MODEL=(.+)$/m)?.[1]?.trim() ?? null;
+} catch {}
+if (envModel && envModel !== OLLAMA_MODEL) {
+  warn(`backend/.env uses ${envModel} for summaries. StudySync now recommends ${OLLAMA_MODEL}: set OLLAMA_MODEL=${OLLAMA_MODEL} (and OLLAMA_TIMEOUT_MS=180000) in backend/.env to switch.`);
 }
 
 step("Summary model (Ollama)");
