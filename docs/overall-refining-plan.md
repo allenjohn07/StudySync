@@ -26,3 +26,15 @@ and reviewed by the `studysync-reviewer` agent (`.claude/agents/studysync-review
    cached locally, plus the existing search links.
 6. **Ask.** Ask questions about a session or document, answered from its own text.
 7. **UI polish** in the Claude direction; design skill doc updated to match.
+
+## Done beyond the plan
+8. **Review.** Spaced repetition (Leitner boxes) for every flashcard, a daily Review view with a due badge.
+9. **Ask your classes.** Ask across a whole subject (BM25 over every session and document), with references.
+10. **Key terms.** A glossary in each lecture summary, kept through edits and exports.
+11. **Study guide.** One page per subject (big picture, topics in order, key terms, practice questions,
+    deadlines) written from every summary; written as a backend job that survives leaving the view.
+12. **Home overview** with what's due, recent sessions and documents; landing page copy for the new features.
+
+## Left for later
+- Transcription language setting in the UI (now `WHISPER_LANGUAGE` in `backend/.env`).
+- Embeddings (`nomic-embed-text` is pulled) for Ask, if keyword ranking misses paraphrased questions.
