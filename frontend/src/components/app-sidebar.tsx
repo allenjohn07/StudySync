@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Layers,
   MessageCircle,
-  HardDrive,
   Mic,
   Plus,
   Trash2,
@@ -24,7 +23,6 @@ import {
 } from "@/components/ui/popover";
 import { ShimmeringText } from "@/components/ui/shimmering-text";
 import { useReviewStats } from "@/hooks/use-review";
-import { useAppStatus } from "@/hooks/use-status";
 import { upcomingDue } from "@/lib/calendar";
 import { groupBySubject, subjectDot } from "@/lib/subjects";
 import type { Lesson, Subject } from "@/lib/types";
@@ -61,25 +59,6 @@ export function SessionTitle({ session }: { session: Lesson }) {
 
 const navRow =
   "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-[background-color,transform] duration-150 ease-out outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50";
-
-/** Which model writes the notes, and whether it is ready. */
-function ModelStatus() {
-  const { data, isError } = useAppStatus();
-  const state = isError ? "offline" : !data ? null : !data.llm.running ? "stopped" : !data.llm.installed ? "missing" : "ready";
-  if (!state) return null;
-  const label = {
-    ready: data?.llm.model ?? "",
-    stopped: "Ollama isn't running",
-    missing: `Run: ollama pull ${data?.llm.model}`,
-    offline: "Backend not reachable",
-  }[state];
-  return (
-    <p className="flex items-center gap-1.5 px-2.5 pb-1.5 font-mono text-[10.5px] text-muted-foreground" title="The local model that writes summaries">
-      <span className={cn("size-1.5 shrink-0 rounded-full", state === "ready" ? "bg-emerald-500" : "bg-highlight")} />
-      <span className="truncate">{label}</span>
-    </p>
-  );
-}
 
 const groupKey = (subject: Subject | null) => (subject ? String(subject.id) : "unsorted");
 
@@ -325,20 +304,8 @@ export function AppSidebar({
         })}
       </nav>
 
+      {sessions.length > 0 && (
       <div className="flex flex-col gap-2 border-t border-sidebar-border p-3">
-        {/* a quiet info card, like the one at the bottom of oklch.fyi's sidebar */}
-        <div className="rounded-xl border border-sidebar-border bg-card p-1 shadow-xs dark:bg-white/[0.02]">
-          <div className="flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-background px-2.5 py-2 text-[13px] font-medium dark:bg-white/[0.03]">
-            <HardDrive className="size-4 text-muted-foreground" />
-            Saved on this computer
-          </div>
-          <p className="px-2.5 pt-1.5 pb-1 text-xs leading-snug text-muted-foreground">
-            Audio and documents are read locally. Only topic lookups you ask for go online.
-          </p>
-          <ModelStatus />
-        </div>
-
-        {sessions.length > 0 && (
           <Popover open={clearOpen} onOpenChange={setClearOpen}>
             <PopoverTrigger
               render={
@@ -377,8 +344,8 @@ export function AppSidebar({
               </div>
             </PopoverContent>
           </Popover>
-        )}
       </div>
+      )}
     </aside>
   );
 }

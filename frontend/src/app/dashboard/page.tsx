@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check, ChevronRight, Download, FileText, Layers, LogOut, MessageCircle, NotebookPen, PanelLeft, Pencil, Plus, RotateCw, Upload, X } from "lucide-react";
+import { usePanelRef } from "react-resizable-panels";
+import { AlertCircle, Check, ChevronRight, Download, FileText, Layers, LogOut, Maximize2, MessageCircle, Minimize2, NotebookPen, PanelLeft, Pencil, Plus, RotateCw, Settings, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, SessionTitle, whenLabel } from "@/components/app-sidebar";
 import { BrandMark } from "@/components/brand-mark";
@@ -21,6 +22,8 @@ import { StudyPanel } from "@/components/study-panel";
 import { ViewTabs } from "@/components/view-tabs";
 import { NewSessionDialog, type RecordingTarget } from "@/components/new-session-dialog";
 import { ScrollFade } from "@/components/scroll-fade";
+import { SessionColumns } from "@/components/session-columns";
+import { SettingsDialog } from "@/components/settings-dialog";
 import { SummaryEditor } from "@/components/summary-editor";
 import { SummaryStream } from "@/components/summary-stream";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -115,6 +118,10 @@ export default function DashboardPage() {
   const [lessonId, setLessonId] = useState<number | null>(null);
   // What the main area shows: sessions (recording, transcript, summary) or the documents library.
   const [view, setView] = useState<"sessions" | "library" | "review" | "ask">("sessions");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // the recording column can be collapsed so the summary takes the whole width
+  const recorderPanel = usePanelRef();
+  const [recorderCollapsed, setRecorderCollapsed] = useState(false);
   const [documentId, setDocumentId] = useState<number | null>(null);
   // The right column of a session: its summary, study tools, Ask, or the student's own notes.
   const [panel, setPanelState] = useState<"summary" | "study" | "ask" | "notes">("summary");
@@ -160,6 +167,10 @@ export default function DashboardPage() {
       }
     }
   });
+  // recording again brings the recording column back
+  useEffect(() => {
+    if (recorder.recording && recorderCollapsed) recorderPanel.current?.expand();
+  }, [recorder.recording, recorderCollapsed, recorderPanel]);
   const lesson = useLesson(lessonId).data;
   const sessions = useLessons().data ?? [];
   const subjects = useSubjects().data ?? [];
@@ -428,6 +439,12 @@ export default function DashboardPage() {
           <div className="ml-auto flex items-center gap-2">
             <PaletteButton onClick={() => setPaletteOpen(true)} />
             <ThemeToggle className="max-sm:hidden" />
+            <Tooltip>
+              <TooltipTrigger render={<Button variant="ghost" size="icon" aria-label="Settings" onClick={() => setSettingsOpen(true)} />}>
+                <Settings />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Settings</TooltipContent>
+            </Tooltip>
             <Button variant="ghost" size="sm" className="gap-1.5" onClick={logout}>
               <LogOut className="size-3.5" /> <span className="max-sm:hidden">Log out</span>
             </Button>
@@ -496,9 +513,12 @@ export default function DashboardPage() {
             onOpenSession={openSession}
           />
         ) : (
-        <main className="grid min-w-0 flex-1 grid-cols-1 overflow-y-auto max-lg:auto-rows-max bg-card lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden dark:bg-background">
-          {/* Left: recorder and live transcript */}
-          <section className="flex min-h-0 min-w-0 flex-col px-5 py-6 sm:px-10 sm:py-8 lg:overflow-hidden lg:border-r lg:border-border">
+        <SessionColumns
+          recorderRef={recorderPanel}
+          onRecorderCollapsedChange={setRecorderCollapsed}
+          left={
+          /* Left: recorder and live transcript */
+          <section className="flex min-h-0 min-w-0 flex-col px-5 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-hidden">
             <div className="flex h-8 items-center justify-between">
               <span
                 className={cn(
@@ -620,17 +640,36 @@ export default function DashboardPage() {
               <span className="ml-1">to {recorder.recording ? "stop" : "start"} recording</span>
             </p>
           </section>
-
-          {/* Right: summary */}
+          }
+          right={
+          /* Right: summary */
           <section
             ref={rightRef}
             className={cn(
-              "min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0",
-              // Ask: the question box sits at the bottom, level with the recording buttons on the left
-              lesson?.status === "done" && panel === "ask" && "lg:flex lg:flex-col lg:pb-0!",
+              "relative min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:h-full lg:overflow-y-auto lg:border-t-0",
+              // Ask and Notes: the question box / toolbar sit at the bottom of the column
+              lesson?.status === "done" && (panel === "ask" || panel === "notes") && "lg:flex lg:flex-col lg:pb-0!",
             )}
           >
-            <div className={cn("mb-6 flex flex-wrap items-start justify-between gap-x-5 gap-y-2", !lesson && !recorder.recording && "hidden")}>
+            {/* give the summary the whole width (the recording column folds away), and back */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="absolute top-3 right-3 text-muted-foreground max-lg:hidden"
+                    aria-label={recorderCollapsed ? "Show recording" : "Expand summary"}
+                    disabled={recorder.recording && !recorderCollapsed}
+                    onClick={() => (recorderCollapsed ? recorderPanel.current?.expand() : recorderPanel.current?.collapse())}
+                  />
+                }
+              >
+                {recorderCollapsed ? <Minimize2 /> : <Maximize2 />}
+              </TooltipTrigger>
+              <TooltipContent side="left">{recorderCollapsed ? "Show recording" : "Expand summary"}</TooltipContent>
+            </Tooltip>
+            <div className={cn("mb-6 flex flex-col gap-3", !lesson && !recorder.recording && "hidden")}>
               <div className="min-w-0">
                 {/* the session's own name, in the reading serif; "Summary" until one is open */}
                 <h1 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">
@@ -645,8 +684,8 @@ export default function DashboardPage() {
                 )}
               </div>
               {summary && !summaryEmpty && !processing && !editingSummary && lesson && (
-                <div className="flex h-7 shrink-0 items-center gap-1">
-                  <p className="mr-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground max-sm:hidden">
+                <div className="flex h-7 items-center gap-1">
+                  <p className="mr-3 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                     <Check className="size-4" /> Saved
                   </p>
                   {panel === "summary" && (
@@ -689,8 +728,8 @@ export default function DashboardPage() {
               <AskPanel
                 key={lesson.id}
                 className="lg:flex-1"
-                // bottom of the left column's buttons: its padding (32px) plus the Ctrl Ctrl hint below them (36px)
-                composerClassName="lg:pb-[68px]"
+                // level with the bottom of the left column (the Ctrl Ctrl hint under the recording buttons)
+                composerClassName="lg:pb-8"
                 scope={{ lessonId: lesson.id }}
                 scopeLabel="this class"
                 suggestions={[
@@ -701,7 +740,7 @@ export default function DashboardPage() {
               />
             )}
             {lesson && lesson.status === "done" && panel === "notes" && (
-              <NotesPanel key={lesson.id} lessonId={lesson.id} initial={lesson.notes} />
+              <NotesPanel key={lesson.id} className="lg:flex-1" lessonId={lesson.id} initial={lesson.notes} onAsk={() => setPanel("ask")} />
             )}
 
             {(panel === "summary" || !lesson || lesson.status !== "done") && (
@@ -827,9 +866,12 @@ export default function DashboardPage() {
             </>
             )}
           </section>
-        </main>
+          }
+        />
         )}
       </div>
+
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
 
       <CommandPalette
         open={paletteOpen}
