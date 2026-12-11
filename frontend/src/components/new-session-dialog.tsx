@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Plus, Search } from "lucide-react";
+import { Check, FileAudio, Plus, Search, Upload, X } from "lucide-react";
 import { whenLabel } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils";
 
 export type RecordingTarget =
   | { mode: "new"; subjectId: number | null; title: string }
-  | { mode: "continue"; id: number };
+  | { mode: "continue"; id: number }
+  | { mode: "upload"; subjectId: number | null; title: string; file: File };
 
 type Mode = RecordingTarget["mode"];
 
@@ -104,6 +105,7 @@ function DialogBody({
   const [mode, setMode] = useState<Mode>(continuable.length ? initialMode : "new");
   const [subjectId, setSubjectId] = useState<number | null>(() => lastSubject(subjects));
   const [title, setTitle] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [sessionId, setSessionId] = useState<number | null>(
     initialSessionId ?? continuable[0]?.id ?? null,
   );
@@ -114,7 +116,9 @@ function DialogBody({
   const createSubject = useCreateSubject();
   const draftName = draft.adding ? draft.name.trim() : "";
 
-  const canStart = (mode === "new" || sessionId !== null) && !createSubject.isPending;
+  const canStart =
+    (mode === "new" || (mode === "upload" && file !== null) || (mode === "continue" && sessionId !== null)) &&
+    !createSubject.isPending;
 
   async function submit(e?: React.FormEvent) {
     e?.preventDefault();
@@ -135,15 +139,20 @@ function DialogBody({
     }
     if (chosen === null) localStorage.removeItem(LAST_SUBJECT_KEY);
     else localStorage.setItem(LAST_SUBJECT_KEY, String(chosen));
-    onStart({ mode: "new", subjectId: chosen, title: title.trim() });
+    if (mode === "upload" && file) onStart({ mode: "upload", subjectId: chosen, title: title.trim(), file });
+    else onStart({ mode: "new", subjectId: chosen, title: title.trim() });
   }
 
   return (
     <form id={formId} onSubmit={submit} className="contents">
       <DialogHeader>
-        <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">New recording</DialogTitle>
+        <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em]">
+          {mode === "upload" ? "Add a recording" : "New recording"}
+        </DialogTitle>
         <DialogDescription>
-          File it under a subject, or keep recording into an earlier session.
+          {mode === "upload"
+            ? "A voice memo or lecture video from elsewhere, transcribed and summarized on this computer."
+            : "File it under a subject, or keep recording into an earlier session."}
         </DialogDescription>
       </DialogHeader>
 
@@ -152,12 +161,14 @@ function DialogBody({
         onChange={setMode}
         options={[
           { value: "new", label: "New session" },
-          { value: "continue", label: "Continue a session", disabled: !continuable.length },
+          { value: "continue", label: "Continue", disabled: !continuable.length },
+          { value: "upload", label: "Upload a file" },
         ]}
       />
 
       <div className="min-h-[236px]">
-        {mode === "new" ? (
+        {mode === "upload" && <FileField file={file} onChange={setFile} />}
+        {mode !== "continue" ? (
           <NewSessionFields
             subjects={subjects}
             subjectId={subjectId}
@@ -193,8 +204,8 @@ function DialogBody({
             Cancel
           </Button>
           <Button type="submit" disabled={!canStart} className="gap-2">
-            <span className="size-2 rounded-full bg-destructive" />
-            {mode === "new" ? "Start recording" : "Continue recording"}
+            {mode === "upload" ? <Upload /> : <span className="size-2 rounded-full bg-destructive" />}
+            {mode === "new" ? "Start recording" : mode === "upload" ? "Transcribe" : "Continue recording"}
           </Button>
         </div>
       </DialogFooter>
@@ -213,11 +224,15 @@ function Segmented<T extends string>({
 }) {
   const index = options.findIndex((o) => o.value === value);
   return (
-    <div role="tablist" className="relative grid grid-cols-2 rounded-lg bg-muted p-0.5 dark:bg-white/[0.05]">
+    <div
+      role="tablist"
+      className="relative grid rounded-lg bg-muted p-0.5 dark:bg-white/[0.05]"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
       <span
         aria-hidden="true"
-        className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[7px] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.08),0_0_0_1px_var(--border)] transition-transform duration-200 ease-out dark:bg-white/10"
-        style={{ transform: `translateX(${index * 100}%)` }}
+        style={{ width: `calc(${100 / options.length}% - ${4 / options.length}px)`, transform: `translateX(${index * 100}%)` }}
+        className="absolute inset-y-0.5 left-0.5 rounded-[7px] bg-card shadow-[0_1px_2px_oklch(0_0_0/0.08),0_0_0_1px_var(--border)] transition-transform duration-200 ease-out dark:bg-white/10"
       />
       {options.map((o) => (
         <button
@@ -236,6 +251,60 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+const AUDIO_ACCEPT = "audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.flac,.webm,.mp4,.mov,.mkv,.aiff,.caf";
+
+/** Pick or drop the audio/video file to transcribe. */
+function FileField({ file, onChange }: { file: File | null; onChange: (file: File | null) => void }) {
+  const [dragging, setDragging] = useState(false);
+  const size = file ? (file.size < 1024 * 1024 ? `${Math.round(file.size / 1024)} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`) : "";
+  if (file) {
+    return (
+      <div className="mb-5 flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 shadow-xs dark:bg-white/[0.03]">
+        <FileAudio className="size-5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] font-medium">{file.name}</span>
+          <span className="text-xs text-muted-foreground">{size}</span>
+        </span>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove file" onClick={() => onChange(null)}>
+          <X />
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <label
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        const dropped = e.dataTransfer.files[0];
+        if (dropped) onChange(dropped);
+      }}
+      className={cn(
+        "mb-5 flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-colors hover:border-foreground/25 hover:bg-accent/40",
+        dragging ? "border-clay/60 bg-clay/[0.05]" : "border-border",
+      )}
+    >
+      <Upload className="size-5 text-muted-foreground" />
+      <span className="text-[13.5px] font-medium">Drop an audio or video file, or click to choose</span>
+      <span className="text-xs text-muted-foreground">MP3, M4A, WAV, MP4, MOV… up to 500 MB</span>
+      <input
+        type="file"
+        accept={AUDIO_ACCEPT}
+        className="sr-only"
+        onChange={(e) => {
+          const chosen = e.target.files?.[0];
+          if (chosen) onChange(chosen);
+        }}
+      />
+    </label>
   );
 }
 

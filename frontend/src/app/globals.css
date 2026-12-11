@@ -10,6 +10,9 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-display: var(--font-display);
+  --font-serif: var(--font-serif);
+  --color-clay: var(--clay);
+  --color-clay-foreground: var(--clay-foreground);
   --font-heading: var(--font-sans);
   --color-highlight: var(--highlight);
   --color-highlight-foreground: var(--highlight-foreground);
@@ -73,81 +76,88 @@
 }
 
 :root {
-  /* Neutral, Geist-based look (oklch.fyi / interfaces.dev): greys, hairline borders, yellow used sparingly. */
+  /* Neutral, Geist-based look (oklch.fyi / interfaces.dev) with a faint warm, paper-like hue in the greys (as on
+     claude.ai): hairline borders, yellow used sparingly, clay for things the model wrote. */
   --font-sans: var(--font-geist), "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-geist), "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
+  --font-serif: var(--font-source-serif), "Iowan Old Style", Georgia, serif;
 
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.18 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0 0);
-  --primary: oklch(0.2 0 0);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.965 0 0);
-  --muted-foreground: oklch(0.53 0 0);
-  --accent: oklch(0.955 0 0);
-  --accent-foreground: oklch(0.2 0 0);
+  --background: oklch(0.985 0.004 85);
+  --foreground: oklch(0.18 0.004 85);
+  --card: oklch(0.997 0.003 85);
+  --card-foreground: oklch(0.18 0.004 85);
+  --popover: oklch(0.997 0.003 85);
+  --popover-foreground: oklch(0.18 0.004 85);
+  --primary: oklch(0.2 0.004 85);
+  --primary-foreground: oklch(0.99 0.004 85);
+  --secondary: oklch(0.96 0.004 85);
+  --secondary-foreground: oklch(0.2 0.004 85);
+  --muted: oklch(0.965 0.004 85);
+  --muted-foreground: oklch(0.53 0.004 85);
+  --accent: oklch(0.955 0.004 85);
+  --accent-foreground: oklch(0.2 0.004 85);
   --destructive: oklch(0.6 0.21 27);
-  --border: oklch(0.92 0 0);
-  --input: oklch(0.9 0 0);
-  --ring: oklch(0.72 0 0);
+  --border: oklch(0.92 0.004 85);
+  --input: oklch(0.9 0.004 85);
+  --ring: oklch(0.72 0.004 85);
   --highlight: oklch(0.9 0.17 100);
   --highlight-foreground: oklch(0.22 0.02 90);
-  --chart-1: oklch(0.2 0 0);
+  --chart-1: oklch(0.2 0.004 85);
   --chart-2: oklch(0.9 0.17 100);
   --chart-3: oklch(0.6 0.21 27);
-  --chart-4: oklch(0.6 0 0);
-  --chart-5: oklch(0.45 0 0);
+  --chart-4: oklch(0.6 0.004 85);
+  --chart-5: oklch(0.45 0.004 85);
   --radius: 0.75rem;
+  /* clay: marks AI-made things (Ask, flashcards, the thinking spark). Sparingly, like the yellow. */
+  --clay: oklch(0.66 0.13 42);
+  --clay-foreground: oklch(0.99 0.004 85);
 
-  --sidebar: oklch(0.975 0 0);
-  --sidebar-foreground: oklch(0.2 0 0);
-  --sidebar-primary: oklch(0.2 0 0);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.2 0 0 / 0.06);
-  --sidebar-accent-foreground: oklch(0.18 0 0);
-  --sidebar-border: oklch(0.92 0 0);
-  --sidebar-ring: oklch(0.72 0 0);
+  --sidebar: oklch(0.975 0.004 85);
+  --sidebar-foreground: oklch(0.2 0.004 85);
+  --sidebar-primary: oklch(0.2 0.004 85);
+  --sidebar-primary-foreground: oklch(0.99 0.004 85);
+  --sidebar-accent: oklch(0.2 0.004 85 / 0.06);
+  --sidebar-accent-foreground: oklch(0.18 0.004 85);
+  --sidebar-border: oklch(0.92 0.004 85);
+  --sidebar-ring: oklch(0.72 0.004 85);
 }
 
 .dark {
-  --background: oklch(0.165 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.185 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.2 0 0);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.96 0 0);
-  --primary-foreground: oklch(0.18 0 0);
-  --secondary: oklch(0.24 0 0);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.225 0 0);
-  --muted-foreground: oklch(0.68 0 0);
-  --accent: oklch(0.25 0 0);
-  --accent-foreground: oklch(0.96 0 0);
+  --background: oklch(0.165 0.003 85);
+  --foreground: oklch(0.96 0.003 85);
+  --card: oklch(0.185 0.003 85);
+  --card-foreground: oklch(0.96 0.003 85);
+  --popover: oklch(0.2 0.003 85);
+  --popover-foreground: oklch(0.96 0.003 85);
+  --primary: oklch(0.96 0.003 85);
+  --primary-foreground: oklch(0.18 0.003 85);
+  --secondary: oklch(0.24 0.003 85);
+  --secondary-foreground: oklch(0.96 0.003 85);
+  --muted: oklch(0.225 0.003 85);
+  --muted-foreground: oklch(0.68 0.003 85);
+  --accent: oklch(0.25 0.003 85);
+  --accent-foreground: oklch(0.96 0.003 85);
   --destructive: oklch(0.66 0.2 25);
-  --border: oklch(1 0 0 / 0.09);
-  --input: oklch(1 0 0 / 0.13);
-  --ring: oklch(0.55 0 0);
+  --border: oklch(1 0.003 85 / 0.09);
+  --input: oklch(1 0.003 85 / 0.13);
+  --ring: oklch(0.55 0.003 85);
   --highlight: oklch(0.88 0.16 98);
   --highlight-foreground: oklch(0.2 0.02 90);
-  --chart-1: oklch(0.96 0 0);
-  --chart-4: oklch(0.55 0 0);
-  --chart-5: oklch(0.7 0 0);
+  --clay: oklch(0.7 0.12 45);
+  --clay-foreground: oklch(0.18 0.003 85);
+  --chart-1: oklch(0.96 0.003 85);
+  --chart-4: oklch(0.55 0.003 85);
+  --chart-5: oklch(0.7 0.003 85);
 
-  --sidebar: oklch(0.155 0 0);
-  --sidebar-foreground: oklch(0.96 0 0);
-  --sidebar-primary: oklch(0.96 0 0);
-  --sidebar-primary-foreground: oklch(0.18 0 0);
-  --sidebar-accent: oklch(1 0 0 / 0.07);
-  --sidebar-accent-foreground: oklch(0.98 0 0);
-  --sidebar-border: oklch(1 0 0 / 0.09);
-  --sidebar-ring: oklch(0.55 0 0);
+  --sidebar: oklch(0.155 0.003 85);
+  --sidebar-foreground: oklch(0.96 0.003 85);
+  --sidebar-primary: oklch(0.96 0.003 85);
+  --sidebar-primary-foreground: oklch(0.18 0.003 85);
+  --sidebar-accent: oklch(1 0.003 85 / 0.07);
+  --sidebar-accent-foreground: oklch(0.98 0.003 85);
+  --sidebar-border: oklch(1 0.003 85 / 0.09);
+  --sidebar-ring: oklch(0.55 0.003 85);
 }
 
 @layer base {
@@ -196,6 +206,11 @@
   /* A hairline section heading with a rule running to the right (as on oklch.fyi). */
   .section-rule {
     @apply flex items-center gap-3 text-sm font-medium text-foreground after:h-px after:flex-1 after:bg-border;
+  }
+  /* Long-form reading text: answers from Ask, document overviews (serif, like claude.ai's responses). */
+  .reading {
+    font-family: var(--font-serif);
+    @apply text-[16.5px] leading-[1.7] tracking-[-0.003em];
   }
   /* Faint dot grid for empty/decorative surfaces. */
   .dot-grid {
@@ -348,5 +363,58 @@
   .band-track,
   .band-bar {
     animation: none;
+  }
+}
+
+/* The "thinking" spark (components/spark.tsx): its rays breathe and it turns slowly while the model writes. */
+@keyframes spark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes spark-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(0.72);
+  }
+}
+.spark-active {
+  animation: spark-turn 6s linear infinite;
+}
+.spark-active .spark-ray {
+  transform-origin: 12px 12px;
+  animation: spark-breathe 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--ray) * -0.175s);
+}
+@media (prefers-reduced-motion: reduce) {
+  .spark-active,
+  .spark-active .spark-ray {
+    animation: none;
+  }
+}
+
+/* Flashcards flip in 3D (components/study-panel.tsx). */
+.flip-card {
+  perspective: 1200px;
+}
+.flip-card-inner {
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.flip-card[data-flipped="true"] .flip-card-inner {
+  transform: rotateY(180deg);
+}
+.flip-card-face {
+  backface-visibility: hidden;
+}
+.flip-card-back {
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-inner {
+    transition: none;
   }
 }

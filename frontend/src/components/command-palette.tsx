@@ -32,7 +32,8 @@ import { useTurnOnAppleCalendar } from "@/components/calendar-actions";
 import { useAppleCalendar } from "@/hooks/use-apple-calendar";
 import { upcomingDue } from "@/lib/calendar";
 import { subjectDot } from "@/lib/subjects";
-import type { Lesson, Subject } from "@/lib/types";
+import type { Lesson, StudyDocument, Subject } from "@/lib/types";
+import { BookOpen, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -117,6 +118,10 @@ export function CommandPalette({
   locked,
   onOpenSession,
   onNewRecording,
+  onUpload,
+  onLibrary,
+  documents = [],
+  onOpenDocument,
   onContinue,
   onToggleSidebar,
   onLogout,
@@ -131,6 +136,12 @@ export function CommandPalette({
   locked: boolean;
   onOpenSession: (id: number) => void;
   onNewRecording: () => void;
+  /** Add an audio or video file instead of recording. */
+  onUpload?: () => void;
+  /** Open the documents library. */
+  onLibrary?: () => void;
+  documents?: StudyDocument[];
+  onOpenDocument?: (id: number) => void;
   onContinue: (id: number) => void;
   onToggleSidebar: () => void;
   onLogout: () => void;
@@ -178,6 +189,16 @@ export function CommandPalette({
             <Plus /> New recording
             <CommandShortcut>⌃⌃</CommandShortcut>
           </CommandItem>
+          {onUpload && (
+            <CommandItem value="Upload a recording audio video file transcribe" disabled={locked} onSelect={run(onUpload)}>
+              <Upload /> Upload a recording
+            </CommandItem>
+          )}
+          {onLibrary && (
+            <CommandItem value="Library documents pdf slides readings" disabled={locked} onSelect={run(onLibrary)}>
+              <BookOpen /> Open the library
+            </CommandItem>
+          )}
           {activeSession?.status === "done" && (
             <CommandItem
               value={`Continue this session ${activeSession.title}`}
@@ -254,6 +275,23 @@ export function CommandPalette({
                 </CommandItem>
               );
             })}
+          </CommandGroup>
+        )}
+
+        {onOpenDocument && documents.length > 0 && (
+          <CommandGroup heading="Documents">
+            {documents.map((doc) => (
+              <CommandItem
+                key={doc.id}
+                value={`document ${doc.name} ${doc.summary?.topics.join(" ") ?? ""}`}
+                disabled={locked}
+                onSelect={run(() => onOpenDocument(doc.id))}
+              >
+                <FileText />
+                <span className="truncate">{doc.name}</span>
+                <CommandShortcut className="tracking-normal uppercase">{doc.ext}</CommandShortcut>
+              </CommandItem>
+            ))}
           </CommandGroup>
         )}
 

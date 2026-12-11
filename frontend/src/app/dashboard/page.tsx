@@ -3,12 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check, ChevronRight, LogOut, PanelLeft, Pencil, Plus, RotateCw } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Download, FileText, Layers, LogOut, MessageCircle, NotebookPen, PanelLeft, Pencil, Plus, RotateCw, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, SessionTitle, whenLabel } from "@/components/app-sidebar";
 import { BrandMark } from "@/components/brand-mark";
 import { AddToCalendar } from "@/components/calendar-actions";
+import { AskPanel } from "@/components/ask-panel";
 import { CommandPalette, PaletteButton, usePaletteShortcut } from "@/components/command-palette";
+import { DOCUMENT_ACCEPT, DocumentsView } from "@/components/documents-view";
+import { NotesPanel } from "@/components/notes-panel";
+import { Spark } from "@/components/spark";
+import { StudyPanel } from "@/components/study-panel";
+import { ViewTabs } from "@/components/view-tabs";
 import { NewSessionDialog, type RecordingTarget } from "@/components/new-session-dialog";
 import { ScrollFade } from "@/components/scroll-fade";
 import { SummaryEditor } from "@/components/summary-editor";
@@ -34,11 +40,13 @@ import {
   useResumeLesson,
   useResummarize,
   useUpdateSummary,
+  useUploadLesson,
 } from "@/hooks/use-lessons";
+import { useDocuments, useUploadDocument } from "@/hooks/use-documents";
 import { useLocalAuth } from "@/hooks/use-local-auth";
 import { useSubjects } from "@/hooks/use-subjects";
-import { ApiError } from "@/lib/api";
-import type { LessonSummary } from "@/lib/types";
+import { ApiError, lessonsApi } from "@/lib/api";
+import type { LessonSummary, StudyDocument } from "@/lib/types";
 import { subjectDot } from "@/lib/subjects";
 import { cn } from "@/lib/utils";
 
@@ -88,6 +96,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const { status, logout } = useLocalAuth();
   const createLesson = useCreateLesson();
+  const uploadLesson = useUploadLesson();
   const resumeLesson = useResumeLesson();
   const addChunk = useAddChunk();
   const finishLesson = useFinishLesson();
@@ -100,6 +109,17 @@ export default function DashboardPage() {
   const [editingSummary, setEditingSummary] = useState(false);
 
   const [lessonId, setLessonId] = useState<number | null>(null);
+  // What the main area shows: sessions (recording, transcript, summary) or the documents library.
+  const [view, setView] = useState<"sessions" | "library">("sessions");
+  const [documentId, setDocumentId] = useState<number | null>(null);
+  // The right column of a session: its summary, study tools, Ask, or the student's own notes.
+  const [panel, setPanelState] = useState<"summary" | "study" | "ask" | "notes">("summary");
+  const rightRef = useRef<HTMLElement>(null);
+  // switching tabs starts the new one from its top
+  const setPanel = (next: "summary" | "study" | "ask" | "notes") => {
+    setPanelState(next);
+    rightRef.current?.scrollTo({ top: 0 });
+  };
   const [requestError, setRequestError] = useState<string | null>(null);
   // The session whose summary was just written here: it streams in; opening an old session shows it at once.
   const [streamingId, setStreamingId] = useState<number | null>(null);
@@ -139,6 +159,7 @@ export default function DashboardPage() {
   const lesson = useLesson(lessonId).data;
   const sessions = useLessons().data ?? [];
   const subjects = useSubjects().data ?? [];
+  const documents = useDocuments().data ?? [];
 
   function toggleSidebar(open = !sidebarOpen) {
     setSidebarOpen(open);
@@ -201,7 +222,9 @@ export default function DashboardPage() {
   // Words fade in as they are heard; an old session opened from the sidebar is shown as plain text.
   const liveTranscript = !!lesson && (lesson.status === "recording" || lesson.id === streamingId);
   const shownError = recorder.error ?? requestError ?? (lesson?.status === "recording" ? lesson.error : null);
-  const busy = processing || createLesson.isPending || resumeLesson.isPending;
+  const busy = processing || createLesson.isPending || resumeLesson.isPending || uploadLesson.isPending;
+  // an uploaded file being transcribed: progress instead of a live waveform
+  const uploading = lesson?.source === "upload" && lesson.status === "processing" && lesson.stage === "transcribing";
 
   function openDialog(mode: RecordingTarget["mode"], sessionId: number | null = null) {
     setPaletteOpen(false);
@@ -217,7 +240,23 @@ export default function DashboardPage() {
     setRequestError(null);
     setStreamingId(null);
     setEditingSummary(false);
+    setPanel("summary");
+    setView("sessions");
     finishLesson.reset();
+
+    if (target.mode === "upload") {
+      setKnownSummary(null);
+      setLessonId(null);
+      try {
+        const { id } = await uploadLesson.mutateAsync({ file: target.file, subjectId: target.subjectId, title: target.title || undefined });
+        setLessonId(id);
+        setStreamingId(id);
+        toast.success("Recording added", { description: "It's being transcribed. You can keep working meanwhile." });
+      } catch (err) {
+        setRequestError(errorMessage(err));
+      }
+      return;
+    }
 
     if (target.mode === "continue") {
       setKnownSummary(
@@ -287,7 +326,16 @@ export default function DashboardPage() {
     setStreamingId(null);
     setKnownSummary(null);
     setEditingSummary(false);
+    setPanel("summary");
+    setView("sessions");
     finishLesson.reset();
+    if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
+  }
+
+  function openLibrary(docId: number | null = documentId) {
+    setPaletteOpen(false);
+    setView("library");
+    setDocumentId(docId);
     if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
   }
 
@@ -336,7 +384,17 @@ export default function DashboardPage() {
         <div className="flex min-w-0 flex-1 items-center justify-between gap-4 px-3 sm:px-5">
           {/* Breadcrumb: subject / session */}
           <nav aria-label="Current session" className="flex min-w-0 items-center gap-1.5 text-sm max-sm:hidden">
-            {lesson ? (
+            {view === "library" ? (
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="text-muted-foreground">Library</span>
+                {documentId !== null && (
+                  <>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                    <span className="truncate">{documents.find((d) => d.id === documentId)?.name}</span>
+                  </>
+                )}
+              </span>
+            ) : lesson ? (
               <>
                 <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
                   <span className={cn("size-2 rounded-full", subjectDot(subject))} />
@@ -376,8 +434,12 @@ export default function DashboardPage() {
           <AppSidebar
             subjects={subjects}
             sessions={sessions}
-            activeId={lessonId}
+            activeId={view === "sessions" ? lessonId : null}
             locked={recorder.recording}
+            onUpload={() => openDialog("upload")}
+            onLibrary={() => openLibrary()}
+            libraryOpen={view === "library"}
+            documentCount={documents.length}
             deleting={deleteLesson.isPending}
             clearing={clearLessons.isPending}
             onNew={() => openDialog("new")}
@@ -395,6 +457,16 @@ export default function DashboardPage() {
           />
         )}
 
+        {view === "library" ? (
+          <DocumentsView
+            subjects={subjects}
+            sessions={sessions}
+            documents={documents}
+            selectedId={documentId}
+            onSelect={setDocumentId}
+            onOpenSession={openSession}
+          />
+        ) : (
         <main className="grid min-w-0 flex-1 grid-cols-1 overflow-y-auto bg-card lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden dark:bg-background">
           {/* Left: recorder and live transcript */}
           <section className="flex min-h-0 min-w-0 flex-col px-5 py-6 sm:px-10 sm:py-8 lg:overflow-hidden lg:border-r lg:border-border">
@@ -423,6 +495,9 @@ export default function DashboardPage() {
               </span>
             </div>
 
+            {uploading ? (
+              <UploadProgress progress={lesson.progress ?? 0} onCancel={() => handleDelete(lesson.id)} />
+            ) : (
             <div
               aria-label="Audio waveform"
               className={cn(
@@ -442,6 +517,7 @@ export default function DashboardPage() {
                 <b key={i} className="size-[3px] shrink-0 rounded-full bg-foreground/20" />
               ))}
             </div>
+            )}
 
             <h2 className="section-rule mb-3">Transcript</h2>
             <ScrollFade className="min-h-48 flex-1 max-lg:max-h-80" follow={liveTranscript} watch={lesson?.segments}>
@@ -517,27 +593,80 @@ export default function DashboardPage() {
           </section>
 
           {/* Right: summary */}
-          <section className="min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0">
+          <section ref={rightRef} className="min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0">
             <div className="mb-6 flex items-start justify-between gap-5">
               <div className="min-w-0">
-                <h1 className="text-xl font-semibold tracking-[-0.02em]">
-                  <WritingText text="Summary" />
+                {/* the session's own name, in the reading serif; "Summary" until one is open */}
+                <h1 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">
+                  {lesson && lesson.status === "done" ? (
+                    <WritingText key={lesson.title} text={lesson.title} />
+                  ) : (
+                    <WritingText text="Summary" />
+                  )}
                 </h1>
                 {lesson && (
                   <p className="mt-1 text-sm text-muted-foreground">{whenLabel(lesson.createdAt)}</p>
                 )}
               </div>
-              {summary && !summaryEmpty && !processing && !editingSummary && (
-                <div className="flex h-7 shrink-0 items-center gap-3">
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <Check className="size-4" /> Saved to your account
+              {summary && !summaryEmpty && !processing && !editingSummary && lesson && (
+                <div className="flex h-7 shrink-0 items-center gap-1">
+                  <p className="mr-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground max-sm:hidden">
+                    <Check className="size-4" /> Saved
                   </p>
-                  <Button variant="ghost" size="xs" className="gap-1.5" onClick={() => setEditingSummary(true)}>
-                    <Pencil /> Edit
+                  {panel === "summary" && (
+                    <Button variant="ghost" size="xs" className="gap-1.5" onClick={() => setEditingSummary(true)}>
+                      <Pencil /> Edit
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="gap-1.5"
+                    nativeButton={false}
+                    render={<a href={lessonsApi.exportUrl(lesson.id)} download />}
+                    title="Summary, your notes and the transcript as a Markdown file"
+                  >
+                    <Download /> Export
                   </Button>
                 </div>
               )}
             </div>
+
+            {lesson && lesson.status === "done" && !processing && !editingSummary && (
+              <ViewTabs
+                className="-mt-2 mb-6"
+                value={panel}
+                onChange={setPanel}
+                tabs={[
+                  { value: "summary", label: "Summary", icon: <FileText className="size-3.5" /> },
+                  { value: "study", label: "Study", icon: <Layers className="size-3.5" />, disabled: !summary || summaryEmpty },
+                  { value: "ask", label: "Ask", icon: <MessageCircle className="size-3.5" />, disabled: !lesson.segments.length },
+                  { value: "notes", label: "Notes", icon: <NotebookPen className="size-3.5" /> },
+                ]}
+              />
+            )}
+
+            {lesson && lesson.status === "done" && panel === "study" && (
+              <StudyPanel source={{ kind: "lesson", id: lesson.id }} ready={!!summary && !summaryEmpty} />
+            )}
+            {lesson && lesson.status === "done" && panel === "ask" && (
+              <AskPanel
+                key={lesson.id}
+                scope={{ lessonId: lesson.id }}
+                scopeLabel="this class"
+                suggestions={[
+                  ...(summary?.topics.slice(0, 2).map((t) => `Explain \u201c${t}\u201d simply, with an example from class`) ?? []),
+                  "What is most likely to be on the exam?",
+                  "What should I review before next class?",
+                ]}
+              />
+            )}
+            {lesson && lesson.status === "done" && panel === "notes" && (
+              <NotesPanel key={lesson.id} lessonId={lesson.id} initial={lesson.notes} />
+            )}
+
+            {(panel === "summary" || !lesson || lesson.status !== "done") && (
+            <>
 
             {processing && (
               <p role="status" className="mb-6 text-[15px] font-medium">
@@ -546,8 +675,12 @@ export default function DashboardPage() {
                     knownSummary
                       ? "Adding what's new…"
                       : lesson?.stage === "summarizing"
-                        ? "Summarizing…"
-                        : "Thinking…"
+                        ? lesson.progress
+                          ? `Summarizing a long lecture… ${lesson.progress}%`
+                          : "Summarizing…"
+                        : uploading
+                          ? "Transcribing your recording…"
+                          : "Thinking…"
                   }
                 />
               </p>
@@ -630,10 +763,14 @@ export default function DashboardPage() {
                     lesson.id === streamingId && !knownSummary && "animate-in fade-in-0 fill-mode-both delay-1000 duration-700",
                   )}
                 />
+                <SessionDocuments lessonId={lesson.id} subjectId={lesson.subjectId} documents={documents} onOpen={(id) => openLibrary(id)} />
               </div>
+            )}
+            </>
             )}
           </section>
         </main>
+        )}
       </div>
 
       <CommandPalette
@@ -645,6 +782,10 @@ export default function DashboardPage() {
         locked={recorder.recording}
         onOpenSession={openSession}
         onNewRecording={() => openDialog("new")}
+        onUpload={() => openDialog("upload")}
+        onLibrary={() => openLibrary()}
+        documents={documents}
+        onOpenDocument={(id) => openLibrary(id)}
         onContinue={(id) => void handleStart({ mode: "continue", id })}
         onToggleSidebar={() => toggleSidebar()}
         onLogout={logout}
@@ -675,5 +816,87 @@ function EmptySummary({ recording }: { recording: boolean }) {
           : "Pick a session from the sidebar, or start a new recording. Topics, key points and due dates show up here."}
       </p>
     </div>
+  );
+}
+
+/** An uploaded recording being transcribed, in place of the live waveform. */
+function UploadProgress({ progress, onCancel }: { progress: number; onCancel: () => void }) {
+  return (
+    <div className="my-6 flex h-16 items-center gap-4 rounded-2xl border border-border px-4">
+      <Spark active className="size-5" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="font-medium">Transcribing the file</span>
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">{progress}%</span>
+        </div>
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-clay transition-[width] duration-500" style={{ width: `${Math.max(3, progress)}%` }} />
+        </div>
+      </div>
+      <Button variant="ghost" size="icon-sm" aria-label="Cancel upload" title="Cancel" onClick={onCancel}>
+        <X />
+      </Button>
+    </div>
+  );
+}
+
+/** Documents attached to this session (slides for this lecture…), linking to the library; more can be attached. */
+function SessionDocuments({
+  lessonId,
+  subjectId,
+  documents,
+  onOpen,
+}: {
+  lessonId: number;
+  subjectId: number | null;
+  documents: StudyDocument[];
+  onOpen: (id: number) => void;
+}) {
+  const attached = documents.filter((d) => d.lessonId === lessonId);
+  const upload = useUploadDocument();
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <section className="mt-8 flex flex-col gap-2.5">
+      <h2 className="label-mono">Slides and readings</h2>
+      <div className="flex flex-wrap gap-1.5">
+        {attached.map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() => onOpen(d.id)}
+            className="inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-border px-3 text-[13px] font-medium transition-colors hover:bg-accent"
+          >
+            {d.status === "processing" ? <Spark active className="size-3.5" /> : <FileText className="size-3.5 text-muted-foreground" />}
+            <span className="truncate">{d.name}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={upload.isPending}
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex h-8 items-center gap-2 rounded-lg border border-dashed border-border px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
+        >
+          <Upload className="size-3.5" /> {upload.isPending ? "Adding…" : attached.length ? "Add another" : "Attach slides or a reading"}
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept={DOCUMENT_ACCEPT}
+          className="hidden"
+          onChange={async (e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            for (const file of files) {
+              try {
+                await upload.mutateAsync({ file, subjectId, lessonId });
+              } catch (err) {
+                toast.error(`Couldn't add ${file.name}`, { description: errorMessage(err) });
+              }
+            }
+          }}
+        />
+      </div>
+    </section>
   );
 }

@@ -13,5 +13,6 @@ export function resourcesFor(topic: string): ResourceLink[] {
     { label: "Wikipedia", href: `https://en.wikipedia.org/w/index.php?search=${q}` },
     { label: "Khan Academy", href: `https://www.khanacademy.org/search?page_search_query=${q}` },
     { label: "YouTube", href: `https://www.youtube.com/results?search_query=${q}+explained` },
+    { label: "MIT OCW", href: `https://ocw.mit.edu/search/?q=${q}` },
   ];
 }

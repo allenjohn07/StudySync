@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import {
+  BookOpen,
   ChevronRight,
   HardDrive,
   Mic,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { CalendarSettings } from "@/components/calendar-actions";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ShimmeringText } from "@/components/ui/shimmering-text";
+import { useAppStatus } from "@/hooks/use-status";
 import { upcomingDue } from "@/lib/calendar";
 import { groupBySubject, subjectDot } from "@/lib/subjects";
 import type { Lesson, Subject } from "@/lib/types";
@@ -53,6 +56,28 @@ export function SessionTitle({ session }: { session: Lesson }) {
   return <>{session.title}</>;
 }
 
+const navRow =
+  "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-[background-color,transform] duration-150 ease-out outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50";
+
+/** Which model writes the notes, and whether it is ready. */
+function ModelStatus() {
+  const { data, isError } = useAppStatus();
+  const state = isError ? "offline" : !data ? null : !data.llm.running ? "stopped" : !data.llm.installed ? "missing" : "ready";
+  if (!state) return null;
+  const label = {
+    ready: data?.llm.model ?? "",
+    stopped: "Ollama isn't running",
+    missing: `Run: ollama pull ${data?.llm.model}`,
+    offline: "Backend not reachable",
+  }[state];
+  return (
+    <p className="flex items-center gap-1.5 px-2.5 pb-1.5 font-mono text-[10.5px] text-muted-foreground" title="The local model that writes summaries">
+      <span className={cn("size-1.5 shrink-0 rounded-full", state === "ready" ? "bg-emerald-500" : "bg-highlight")} />
+      <span className="truncate">{label}</span>
+    </p>
+  );
+}
+
 const groupKey = (subject: Subject | null) => (subject ? String(subject.id) : "unsorted");
 
 export function AppSidebar({
@@ -63,6 +88,10 @@ export function AppSidebar({
   deleting,
   clearing,
   onNew,
+  onUpload,
+  onLibrary,
+  libraryOpen,
+  documentCount,
   onSelect,
   onDelete,
   onClearAll,
@@ -76,6 +105,10 @@ export function AppSidebar({
   deleting: boolean;
   clearing: boolean;
   onNew: () => void;
+  onUpload: () => void;
+  onLibrary: () => void;
+  libraryOpen: boolean;
+  documentCount: number;
   onSelect: (id: number) => void;
   onDelete: (id: number) => void;
   onClearAll: () => void;
@@ -106,7 +139,21 @@ export function AppSidebar({
           </span>
           New recording
         </button>
-
+        <button type="button" onClick={onUpload} disabled={locked} className={navRow}>
+          <Upload className="size-4 text-muted-foreground" />
+          Upload a recording
+        </button>
+        <button
+          type="button"
+          onClick={onLibrary}
+          disabled={locked}
+          aria-current={libraryOpen ? "page" : undefined}
+          className={cn(navRow, libraryOpen && "bg-sidebar-accent")}
+        >
+          <BookOpen className="size-4 text-muted-foreground" />
+          <span className="flex-1 text-left">Library</span>
+          {documentCount > 0 && <span className="text-xs font-normal text-muted-foreground tabular-nums">{documentCount}</span>}
+        </button>
       </div>
 
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
@@ -185,8 +232,10 @@ export function AppSidebar({
                           >
                             <SessionTitle session={s} />
                           </span>
-                          <span className="text-[11px] leading-4 text-muted-foreground tabular-nums">
+                          <span className="flex items-center gap-1 text-[11px] leading-4 text-muted-foreground tabular-nums">
+                            {s.source === "upload" && <Upload className="size-2.5" aria-label="Uploaded" />}
                             {whenLabel(s.createdAt)}
+                            {s.status === "processing" && s.progress != null && ` · ${s.progress}%`}
                           </span>
                         </button>
 
@@ -251,8 +300,9 @@ export function AppSidebar({
             Saved on this computer
           </div>
           <p className="px-2.5 pt-1.5 pb-1 text-xs leading-snug text-muted-foreground">
-            Audio is transcribed and summarized locally. Nothing leaves your laptop.
+            Audio and documents are read locally. Only topic lookups you ask for go online.
           </p>
+          <ModelStatus />
         </div>
 
         {sessions.length > 0 && (

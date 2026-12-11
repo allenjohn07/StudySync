@@ -41,6 +41,23 @@ export function useUpdateSummary() {
   });
 }
 
+export function useUploadLesson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: lessonsApi.upload,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST_KEY }),
+  });
+}
+
+export function useSaveNotes() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number; notes: string }) => lessonsApi.saveNotes(v.id, v.notes),
+    onSuccess: (_d, v) =>
+      queryClient.setQueryData<Lesson>(["lessons", v.id], (old) => (old ? { ...old, notes: v.notes } : old)),
+  });
+}
+
 export function useCreateLesson() {
   const queryClient = useQueryClient();
   return useMutation({

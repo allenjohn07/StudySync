@@ -30,7 +30,86 @@ export interface Lesson {
   error: string | null;
   /** The subject (class) it is filed under; null = unsorted. */
   subjectId: number | null;
+  /** "live" = recorded here, "upload" = an audio or video file that was added. */
+  source: "live" | "upload";
+  /** 0–100 while an uploaded file is transcribed or a long summary is written. */
+  progress: number | null;
+  /** The student's own notes on the session. */
+  notes: string;
+  /** Flashcards and a quiz have been made for it. */
+  hasStudy: boolean;
   createdAt: string;
+}
+
+/** Flashcards and a practice quiz made from a session or a document. */
+export interface StudySet {
+  flashcards: { front: string; back: string }[];
+  quiz: { question: string; options: string[]; answer: number; explanation: string }[];
+  createdAt: string;
+}
+
+export interface DocumentSummary {
+  overview: string;
+  topics: string[];
+  keyPoints: string[];
+  keyTerms: { term: string; definition: string }[];
+  questions: string[];
+}
+
+/** A course document: slides, a reading, a handout. */
+export interface StudyDocument {
+  id: number;
+  name: string;
+  /** "pdf", "docx", "pptx", "txt", "md"… */
+  ext: string;
+  size: number;
+  pages: number | null;
+  subjectId: number | null;
+  /** The session it belongs to, if any. */
+  lessonId: number | null;
+  status: "processing" | "done" | "error";
+  progress: number | null;
+  summary: DocumentSummary | null;
+  /** Only the first part of a very long document was summarized. */
+  partial: boolean;
+  hasStudy: boolean;
+  error: string | null;
+  words: number;
+  /** Only when one document is fetched. */
+  text?: string;
+  createdAt: string;
+}
+
+export interface ResourceItem {
+  title: string;
+  url: string;
+  snippet?: string;
+  meta?: string;
+  discussion?: string;
+}
+
+export interface TopicResourceResults {
+  topic: string;
+  wikipedia: ResourceItem[];
+  hackernews: ResourceItem[];
+  arxiv: ResourceItem[];
+  fetchedAt: string;
+}
+
+/** What "Ask" may search: one session (with its documents), one document, or a whole subject. */
+export type AskScope = { lessonId: number } | { documentId: number } | { subjectId: number | null };
+
+export interface AskSource {
+  n: number;
+  kind: "session" | "document";
+  id: number;
+  title: string;
+  excerpt: string;
+}
+
+export interface AppStatus {
+  llm: { running: boolean; model: string; installed: boolean };
+  queue: number;
 }
 
 export type SubjectColor = "gray" | "blue" | "green" | "amber" | "rose" | "violet" | "teal" | "orange";
