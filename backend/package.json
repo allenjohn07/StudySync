@@ -9,7 +9,8 @@
     "start": "node dist/index.js",
     "lint": "eslint .",
     "seed": "tsx src/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "DB_PATH=:memory: UPLOADS_DIR=${TMPDIR:-/tmp}/studysync-test-uploads node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
