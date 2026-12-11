@@ -622,7 +622,14 @@ export default function DashboardPage() {
           </section>
 
           {/* Right: summary */}
-          <section ref={rightRef} className="min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0">
+          <section
+            ref={rightRef}
+            className={cn(
+              "min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0",
+              // Ask: the question box sits at the bottom, level with the recording buttons on the left
+              lesson?.status === "done" && panel === "ask" && "lg:flex lg:flex-col lg:pb-0!",
+            )}
+          >
             <div className={cn("mb-6 flex flex-wrap items-start justify-between gap-x-5 gap-y-2", !lesson && !recorder.recording && "hidden")}>
               <div className="min-w-0">
                 {/* the session's own name, in the reading serif; "Summary" until one is open */}
@@ -681,6 +688,9 @@ export default function DashboardPage() {
             {lesson && lesson.status === "done" && panel === "ask" && (
               <AskPanel
                 key={lesson.id}
+                className="lg:flex-1"
+                // bottom of the left column's buttons: its padding (32px) plus the Ctrl Ctrl hint below them (36px)
+                composerClassName="lg:pb-[68px]"
                 scope={{ lessonId: lesson.id }}
                 scopeLabel="this class"
                 suggestions={[

@@ -96,12 +96,15 @@ export function AskPanel({
   scopeLabel,
   suggestions = [],
   className,
+  composerClassName,
 }: {
   scope: AskScope;
   /** "this class", "this document", "Biology 101"… */
   scopeLabel: string;
   suggestions?: string[];
   className?: string;
+  /** extra classes for the sticky question box (e.g. to line it up with something beside it) */
+  composerClassName?: string;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
@@ -285,7 +288,7 @@ export function AskPanel({
           e.preventDefault();
           void send(draft);
         }}
-        className="sticky bottom-0 bg-gradient-to-t from-card from-70% to-transparent pt-3 pb-1 dark:from-background"
+        className={cn("sticky bottom-0 bg-gradient-to-t from-card from-70% to-transparent pt-3 pb-1 dark:from-background", composerClassName)}
       >
         <div className="rounded-2xl border border-border bg-card shadow-[0_1px_2px_oklch(0_0_0/0.04),0_8px_24px_-12px_oklch(0_0_0/0.12)] transition-[border-color,box-shadow] focus-within:border-foreground/20 focus-within:shadow-[0_1px_2px_oklch(0_0_0/0.04),0_12px_32px_-12px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
           <textarea
