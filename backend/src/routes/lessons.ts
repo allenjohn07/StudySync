@@ -558,10 +558,12 @@ lessons.post("/:id/resummarize", (c) => {
 });
 
 lessons.get("/", (c) => {
-  // Failed new sessions are never listed; one stays reachable by id just long enough to show its error.
-  // A continued session whose new summary failed is still listed: it has its earlier summary to fall back on.
+  // A failed session is listed only if there is something to keep: an earlier summary (a continued session) or a
+  // transcript, which can be summarized again. One with neither stays reachable by id just long enough to show its error.
   const rows = db
-    .prepare("SELECT * FROM lessons WHERE status != 'error' OR summary IS NOT NULL ORDER BY created_at DESC, id DESC")
+    .prepare(
+      "SELECT * FROM lessons WHERE status != 'error' OR summary IS NOT NULL OR EXISTS (SELECT 1 FROM segments WHERE lesson_id = lessons.id) ORDER BY created_at DESC, id DESC"
+    )
     .all() as unknown as LessonRow[];
   return c.json(rows.map((row) => serialize(row, false)));
 });

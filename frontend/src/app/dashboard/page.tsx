@@ -316,10 +316,10 @@ export default function DashboardPage() {
     resummarize.mutate(lesson.id, { onError: (err) => setRequestError(errorMessage(err)) });
   }
 
-  // A new session that failed is never kept: once the user moves on, it is deleted. (A continued one
-  // keeps its earlier summary, so it stays.)
+  // A new session that failed with nothing to keep is deleted once the user moves on. (A continued one keeps its
+  // earlier summary, and one with a transcript can be summarized again, so those stay.)
   function discardIfFailed() {
-    if (lesson?.status === "error" && !lesson.summary) deleteLesson.mutate(lesson.id);
+    if (lesson?.status === "error" && !lesson.summary && lesson.segments.length === 0) deleteLesson.mutate(lesson.id);
   }
 
   // Switch what the page shows: a past session, or (null) nothing.

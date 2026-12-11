@@ -23,7 +23,9 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
 }
 
 const port = Number(process.env.PORT ?? 4000);
+// Only this computer can reach the API (transcripts and documents are private); set HOST=0.0.0.0 to share it.
+const hostname = process.env.HOST ?? "127.0.0.1";
 
-serve({ fetch: app.fetch, port }, () => {
+serve({ fetch: app.fetch, port, hostname }, () => {
   console.log(`StudySync backend listening on http://localhost:${port}`);
 });

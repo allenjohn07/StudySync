@@ -199,11 +199,15 @@ db.exec(`
   UPDATE lessons SET status = 'done', stage = NULL, error = NULL WHERE summary IS NOT NULL AND status != 'done';
 `);
 
-// Failed sessions are not kept, and neither are new ones a restart left stuck (their transcript lines go with them).
+// Failed sessions, and new ones a restart left stuck, are kept only if they have a transcript (an hour-long upload
+// whose summary failed must not be lost): those become failed sessions that can be summarized again. Empty ones go.
 db.exec(`
+  UPDATE lessons SET status = 'error', stage = NULL,
+    error = COALESCE(error, 'StudySync was closed before this session was finished. The transcript was saved.')
+  WHERE status IN ('recording', 'processing') AND EXISTS (SELECT 1 FROM segments WHERE lesson_id = lessons.id);
   UPDATE documents SET lesson_id = NULL WHERE lesson_id IN (SELECT id FROM lessons WHERE status IN ('error', 'recording', 'processing'));
-  DELETE FROM segments WHERE lesson_id IN (SELECT id FROM lessons WHERE status IN ('error', 'recording', 'processing'));
-  DELETE FROM lessons WHERE status IN ('error', 'recording', 'processing');
+  DELETE FROM lessons WHERE status IN ('error', 'recording', 'processing')
+    AND NOT EXISTS (SELECT 1 FROM segments WHERE lesson_id = lessons.id);
 `);
 db.exec("COMMIT");
 } catch (err) {

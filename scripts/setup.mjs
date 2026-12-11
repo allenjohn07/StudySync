@@ -117,6 +117,9 @@ if (envModel && envModel !== OLLAMA_MODEL) {
   warn(`backend/.env uses ${envModel} for summaries. StudySync now recommends ${OLLAMA_MODEL}: set OLLAMA_MODEL=${OLLAMA_MODEL} (and OLLAMA_TIMEOUT_MS=180000) in backend/.env to switch.`);
 }
 
+// pull the model the backend will actually use
+const model = envModel ?? OLLAMA_MODEL;
+
 step("Summary model (Ollama)");
 if (!has("ollama")) warn("Skipped: Ollama isn't installed.");
 else {
@@ -131,13 +134,13 @@ else {
       models = list();
     }
   }
-  if (models.status === 0 && models.stdout.includes(OLLAMA_MODEL)) ok(OLLAMA_MODEL);
+  if (models.status === 0 && models.stdout.includes(model)) ok(model);
   else {
-    console.log(`  Pulling ${OLLAMA_MODEL} (about 5 GB)…`);
-    const pull = spawnSync("ollama", ["pull", OLLAMA_MODEL], { stdio: "inherit" });
-    if (pull.status === 0) ok(`pulled ${OLLAMA_MODEL}`);
+    console.log(`  Pulling ${model}${model === OLLAMA_MODEL ? " (about 5 GB)" : ""}…`);
+    const pull = spawnSync("ollama", ["pull", model], { stdio: "inherit" });
+    if (pull.status === 0) ok(`pulled ${model}`);
     else {
-      warn(`Couldn't pull the model. Try: ollama pull ${OLLAMA_MODEL}`);
+      warn(`Couldn't pull the model. Try: ollama pull ${model}`);
       problems++;
     }
   }

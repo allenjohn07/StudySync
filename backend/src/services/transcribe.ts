@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,10 +64,16 @@ const serverUrl = `http://127.0.0.1:${SERVER_PORT}`;
 // The pid of the server this app started, so one left running by a backend that was killed hard can be stopped.
 const PID_FILE = join(tmpdir(), `studysync-whisper-${SERVER_PORT}.pid`);
 
+/** Whether `pid` is still a whisper-server (after a reboot or a crash the number may belong to anything else). */
+function isWhisperServer(pid: number) {
+  const ps = spawnSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8" });
+  return ps.status === 0 && /whisper-server/.test(ps.stdout);
+}
+
 function stopLeftover() {
   try {
     const pid = Number(readFileSync(PID_FILE, "utf8"));
-    if (pid > 0) process.kill(pid);
+    if (pid > 0 && isWhisperServer(pid)) process.kill(pid);
   } catch {
     // no leftover, or it already exited
   }
@@ -105,6 +111,12 @@ function startServer(): Promise<string | null> {
     child.on("error", () => (failed = true));
     child.on("exit", () => {
       failed = true;
+      // forget its pid (unless a newer server has already written its own)
+      try {
+        if (readFileSync(PID_FILE, "utf8") === String(child.pid)) rmSync(PID_FILE, { force: true });
+      } catch {
+        // already gone
+      }
       if (serverProcess === child) {
         serverProcess = null;
         serverReady = null;

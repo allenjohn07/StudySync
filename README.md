@@ -186,6 +186,7 @@ never need to edit them.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `4000` | API port |
+| `HOST` | `127.0.0.1` | Address the API listens on. Only this computer can reach it; `0.0.0.0` shares it on the network |
 | `FRONTEND_URL` | `http://localhost:3000` | Origin allowed by CORS |
 | `DB_PATH` | `./studysync.db` | SQLite file, relative to `backend/` |
 | `WHISPER_BIN` | `whisper-cli` | whisper.cpp command |
