@@ -10,7 +10,10 @@ import { BrandMark } from "@/components/brand-mark";
 import { AddToCalendar } from "@/components/calendar-actions";
 import { AskPanel } from "@/components/ask-panel";
 import { CommandPalette, PaletteButton, usePaletteShortcut } from "@/components/command-palette";
+import { AskView } from "@/components/ask-view";
 import { DOCUMENT_ACCEPT, DocumentsView } from "@/components/documents-view";
+import { HomeOverview } from "@/components/home-overview";
+import { ReviewView } from "@/components/review-view";
 import { NotesPanel } from "@/components/notes-panel";
 import { Spark } from "@/components/spark";
 import { StudyPanel } from "@/components/study-panel";
@@ -110,7 +113,7 @@ export default function DashboardPage() {
 
   const [lessonId, setLessonId] = useState<number | null>(null);
   // What the main area shows: sessions (recording, transcript, summary) or the documents library.
-  const [view, setView] = useState<"sessions" | "library">("sessions");
+  const [view, setView] = useState<"sessions" | "library" | "review" | "ask">("sessions");
   const [documentId, setDocumentId] = useState<number | null>(null);
   // The right column of a session: its summary, study tools, Ask, or the student's own notes.
   const [panel, setPanelState] = useState<"summary" | "study" | "ask" | "notes">("summary");
@@ -332,6 +335,12 @@ export default function DashboardPage() {
     if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
   }
 
+  function openView(next: "review" | "ask") {
+    setPaletteOpen(false);
+    setView(next);
+    if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
+  }
+
   function openLibrary(docId: number | null = documentId) {
     setPaletteOpen(false);
     setView("library");
@@ -384,7 +393,9 @@ export default function DashboardPage() {
         <div className="flex min-w-0 flex-1 items-center justify-between gap-4 px-3 sm:px-5">
           {/* Breadcrumb: subject / session */}
           <nav aria-label="Current session" className="flex min-w-0 items-center gap-1.5 text-sm max-sm:hidden">
-            {view === "library" ? (
+            {view === "review" || view === "ask" ? (
+              <span className="font-medium text-muted-foreground">{view === "review" ? "Review" : "Ask your classes"}</span>
+            ) : view === "library" ? (
               <span className="flex items-center gap-1.5 font-medium">
                 <span className="text-muted-foreground">Library</span>
                 {documentId !== null && (
@@ -439,6 +450,9 @@ export default function DashboardPage() {
             onUpload={() => openDialog("upload")}
             onLibrary={() => openLibrary()}
             libraryOpen={view === "library"}
+            current={view}
+            onReview={() => openView("review")}
+            onAsk={() => openView("ask")}
             documentCount={documents.length}
             deleting={deleteLesson.isPending}
             clearing={clearLessons.isPending}
@@ -457,7 +471,19 @@ export default function DashboardPage() {
           />
         )}
 
-        {view === "library" ? (
+        {view === "review" ? (
+          <ReviewView
+            subjects={subjects}
+            onOpenSource={(card) => (card.source.kind === "lesson" ? openSession(card.source.id) : openLibrary(card.source.id))}
+          />
+        ) : view === "ask" ? (
+          <AskView
+            subjects={subjects}
+            sessions={sessions}
+            documents={documents}
+            initialSubjectId={lesson?.subjectId ?? subjects[0]?.id ?? null}
+          />
+        ) : view === "library" ? (
           <DocumentsView
             subjects={subjects}
             sessions={sessions}
@@ -594,7 +620,7 @@ export default function DashboardPage() {
 
           {/* Right: summary */}
           <section ref={rightRef} className="min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0">
-            <div className="mb-6 flex items-start justify-between gap-5">
+            <div className={cn("mb-6 flex items-start justify-between gap-5", !lesson && !recorder.recording && "hidden")}>
               <div className="min-w-0">
                 {/* the session's own name, in the reading serif; "Summary" until one is open */}
                 <h1 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">
@@ -705,9 +731,22 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {!processing && !summary && lesson?.status !== "error" && (
-              <EmptySummary recording={recorder.recording} />
-            )}
+            {!processing && !summary && lesson?.status !== "error" &&
+              (!lesson && !recorder.recording ? (
+                <HomeOverview
+                  sessions={sessions}
+                  subjects={subjects}
+                  documents={documents}
+                  onOpenSession={openSession}
+                  onNew={() => openDialog("new")}
+                  onUpload={() => openDialog("upload")}
+                  onLibrary={() => openLibrary()}
+                  onReview={() => openView("review")}
+                  onAsk={() => openView("ask")}
+                />
+              ) : (
+                <EmptySummary recording={recorder.recording} />
+              ))}
 
             {summaryEmpty && (
               <p className="text-[15px] text-muted-foreground">
@@ -784,6 +823,8 @@ export default function DashboardPage() {
         onNewRecording={() => openDialog("new")}
         onUpload={() => openDialog("upload")}
         onLibrary={() => openLibrary()}
+        onReview={() => openView("review")}
+        onAsk={() => openView("ask")}
         documents={documents}
         onOpenDocument={(id) => openLibrary(id)}
         onContinue={(id) => void handleStart({ mode: "continue", id })}

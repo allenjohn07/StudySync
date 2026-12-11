@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   BookOpen,
   ChevronRight,
+  Layers,
+  MessageCircle,
   HardDrive,
   Mic,
   Plus,
@@ -21,6 +23,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ShimmeringText } from "@/components/ui/shimmering-text";
+import { useReviewStats } from "@/hooks/use-review";
 import { useAppStatus } from "@/hooks/use-status";
 import { upcomingDue } from "@/lib/calendar";
 import { groupBySubject, subjectDot } from "@/lib/subjects";
@@ -92,6 +95,9 @@ export function AppSidebar({
   onLibrary,
   libraryOpen,
   documentCount,
+  current,
+  onReview,
+  onAsk,
   onSelect,
   onDelete,
   onClearAll,
@@ -109,6 +115,9 @@ export function AppSidebar({
   onLibrary: () => void;
   libraryOpen: boolean;
   documentCount: number;
+  current: "sessions" | "library" | "review" | "ask";
+  onReview: () => void;
+  onAsk: () => void;
   onSelect: (id: number) => void;
   onDelete: (id: number) => void;
   onClearAll: () => void;
@@ -119,6 +128,7 @@ export function AppSidebar({
   const [clearOpen, setClearOpen] = useState(false);
   const working = sessions.some((s) => s.status === "recording" || s.status === "processing");
   const groups = groupBySubject(subjects, sessions);
+  const dueCards = useReviewStats().data?.due ?? 0;
 
   return (
     <aside
@@ -153,6 +163,29 @@ export function AppSidebar({
           <BookOpen className="size-4 text-muted-foreground" />
           <span className="flex-1 text-left">Library</span>
           {documentCount > 0 && <span className="text-xs font-normal text-muted-foreground tabular-nums">{documentCount}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={onReview}
+          disabled={locked}
+          aria-current={current === "review" ? "page" : undefined}
+          className={cn(navRow, current === "review" && "bg-sidebar-accent")}
+        >
+          <Layers className="size-4 text-muted-foreground" />
+          <span className="flex-1 text-left">Review</span>
+          {!!dueCards && (
+            <span className="rounded-full bg-clay px-1.5 text-[11px] leading-[18px] font-semibold text-clay-foreground tabular-nums">{dueCards}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onAsk}
+          disabled={locked}
+          aria-current={current === "ask" ? "page" : undefined}
+          className={cn(navRow, current === "ask" && "bg-sidebar-accent")}
+        >
+          <MessageCircle className="size-4 text-muted-foreground" />
+          Ask your classes
         </button>
       </div>
 

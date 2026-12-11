@@ -113,6 +113,25 @@ db.exec(`
   )
 `);
 
+// Flashcards for spaced repetition (Leitner boxes): every card of every study set, with when it is next due.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_kind TEXT NOT NULL,
+    source_id INTEGER NOT NULL,
+    front TEXT NOT NULL,
+    back TEXT NOT NULL,
+    box INTEGER NOT NULL DEFAULT 0,
+    due_on TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+    reviews INTEGER NOT NULL DEFAULT 0,
+    lapses INTEGER NOT NULL DEFAULT 0,
+    last_reviewed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+db.exec("CREATE INDEX IF NOT EXISTS cards_source ON cards (source_kind, source_id)");
+db.exec("CREATE INDEX IF NOT EXISTS cards_due ON cards (due_on)");
+
 export interface DocumentRow {
   id: number;
   name: string;

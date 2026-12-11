@@ -10,6 +10,7 @@ import { z } from "zod";
 import db, { type DocumentRow } from "../db.js";
 import { DOCUMENT_TYPES, extract } from "../services/extract.js";
 import { enqueue } from "../services/queue.js";
+import { deleteCards, syncCards } from "../services/review.js";
 import { ankiTsv, makeStudySet, summarizeDocument, type DocumentSummary } from "../services/study.js";
 
 // Course documents (slides, readings, handouts): uploaded, their text extracted, and a study summary written by
@@ -191,6 +192,7 @@ documents.delete("/:id", async (c) => {
   runs.get(id)?.abort();
   runs.delete(id);
   db.prepare("DELETE FROM documents WHERE id = ?").run(id);
+  deleteCards("document", id);
   await rm(filePath(row), { force: true });
   return c.body(null, 204);
 });
@@ -232,6 +234,7 @@ documents.post("/:id/study", async (c) => {
     const set = await enqueue(() => makeStudySet("document", notes, row.text!));
     if (!find(id)) return c.json({ error: "Document not found" }, 404);
     db.prepare("UPDATE documents SET study = ? WHERE id = ?").run(JSON.stringify(set), id);
+    syncCards("document", id, set.flashcards);
     return c.json(set);
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);

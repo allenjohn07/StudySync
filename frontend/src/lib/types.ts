@@ -142,3 +142,21 @@ export interface AppleCalendarStatus {
   lastError: string | null;
   events: number;
 }
+
+/** A flashcard due for review (spaced repetition across every study set). */
+export interface ReviewCard {
+  id: number;
+  front: string;
+  back: string;
+  /** Leitner box: 0 = new or forgotten; higher = known for longer. */
+  box: number;
+  source: { kind: "lesson" | "document"; id: number; title: string; subjectId: number | null };
+}
+
+export interface ReviewStats {
+  total: number;
+  due: number;
+  /** Cards in box 3 or higher (remembered for a week or more). */
+  learned: number;
+  reviewedToday: number;
+}

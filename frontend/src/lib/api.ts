@@ -5,6 +5,8 @@ import type {
   AskSource,
   ChunkResult,
   Lesson,
+  ReviewCard,
+  ReviewStats,
   LessonSummary,
   StudyDocument,
   StudySet,
@@ -137,6 +139,14 @@ export const documentsApi = {
 
 export const resourcesApi = {
   find: (topic: string) => request<TopicResourceResults>(`/resources?topic=${encodeURIComponent(topic)}`),
+};
+
+export const reviewApi = {
+  stats: () => request<ReviewStats>("/review/stats"),
+  due: (subjectId?: number | null) =>
+    request<ReviewCard[]>(`/review/due${subjectId === undefined ? "" : `?subjectId=${subjectId ?? "null"}`}`),
+  grade: (id: number, grade: "again" | "good" | "easy") =>
+    post<{ id: number; box: number; dueOn: string }>(`/review/${id}`, { grade }),
 };
 
 export const statusApi = {

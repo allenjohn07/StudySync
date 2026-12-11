@@ -33,7 +33,7 @@ import { useAppleCalendar } from "@/hooks/use-apple-calendar";
 import { upcomingDue } from "@/lib/calendar";
 import { subjectDot } from "@/lib/subjects";
 import type { Lesson, StudyDocument, Subject } from "@/lib/types";
-import { BookOpen, Upload } from "lucide-react";
+import { BookOpen, Layers, MessageCircle, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -120,6 +120,8 @@ export function CommandPalette({
   onNewRecording,
   onUpload,
   onLibrary,
+  onReview,
+  onAsk,
   documents = [],
   onOpenDocument,
   onContinue,
@@ -140,6 +142,8 @@ export function CommandPalette({
   onUpload?: () => void;
   /** Open the documents library. */
   onLibrary?: () => void;
+  onReview?: () => void;
+  onAsk?: () => void;
   documents?: StudyDocument[];
   onOpenDocument?: (id: number) => void;
   onContinue: (id: number) => void;
@@ -197,6 +201,16 @@ export function CommandPalette({
           {onLibrary && (
             <CommandItem value="Library documents pdf slides readings" disabled={locked} onSelect={run(onLibrary)}>
               <BookOpen /> Open the library
+            </CommandItem>
+          )}
+          {onReview && (
+            <CommandItem value="Review flashcards spaced repetition cards due" disabled={locked} onSelect={run(onReview)}>
+              <Layers /> Review flashcards
+            </CommandItem>
+          )}
+          {onAsk && (
+            <CommandItem value="Ask your classes question chat" disabled={locked} onSelect={run(onAsk)}>
+              <MessageCircle /> Ask your classes
             </CommandItem>
           )}
           {activeSession?.status === "done" && (

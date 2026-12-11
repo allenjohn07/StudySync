@@ -16,6 +16,7 @@ import { PIECE_SECONDS, joinSegments, splitAudio, transcribe, transcribePiece, w
 import { enqueue } from "../services/queue.js";
 import { lessonMarkdown } from "../services/export.js";
 import { ankiTsv, makeStudySet } from "../services/study.js";
+import { deleteCards, syncCards } from "../services/review.js";
 
 const lessons = new Hono();
 
@@ -407,6 +408,7 @@ lessons.post("/:id/study", async (c) => {
     const set = await enqueue(() => makeStudySet("lecture", notes, transcript));
     if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);
     db.prepare("UPDATE lessons SET study = ? WHERE id = ?").run(JSON.stringify(set), id);
+    syncCards("lesson", id, set.flashcards);
     return c.json(set);
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 502);
@@ -568,7 +570,7 @@ lessons.delete("/", (c) => {
   if (busy.n > 0) return c.json({ error: "Wait for the current session to finish before clearing" }, 409);
 
   const total = db.prepare("SELECT COUNT(*) AS n FROM lessons").get() as unknown as { n: number };
-  db.exec("UPDATE documents SET lesson_id = NULL; DELETE FROM segments; DELETE FROM lessons;");
+  db.exec("UPDATE documents SET lesson_id = NULL; DELETE FROM cards WHERE source_kind = 'lesson'; DELETE FROM segments; DELETE FROM lessons;");
   scheduleAppleSync();
   return c.json({ deleted: total.n });
 });
@@ -590,6 +592,7 @@ lessons.delete("/:id", (c) => {
   }
 
   db.prepare("UPDATE documents SET lesson_id = NULL WHERE lesson_id = ?").run(id);
+  deleteCards("lesson", id);
   db.prepare("DELETE FROM segments WHERE lesson_id = ?").run(id);
   db.prepare("DELETE FROM lessons WHERE id = ?").run(id);
   scheduleAppleSync();

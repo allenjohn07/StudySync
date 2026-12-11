@@ -22,7 +22,10 @@ export function useMakeStudySet(source: StudySource) {
     mutationFn: () => (source.kind === "lesson" ? lessonsApi.makeStudy(source.id) : documentsApi.makeStudy(source.id)),
     onSuccess: (set) => {
       queryClient.setQueryData(studyKey(source), set);
-      return queryClient.invalidateQueries({ queryKey: [source.kind === "lesson" ? "lessons" : "documents"] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: [source.kind === "lesson" ? "lessons" : "documents"] }),
+        queryClient.invalidateQueries({ queryKey: ["review"] }),
+      ]);
     },
   });
 }

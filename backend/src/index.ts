@@ -4,7 +4,10 @@ import { readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import app from "./app.js";
+import { backfillCards } from "./services/review.js";
 import { stopWhisper } from "./services/transcribe.js";
+
+backfillCards();
 
 // Temporary audio left behind by a restart in the middle of an upload (the session itself is cleaned up in db.ts).
 for (const name of readdirSync(tmpdir())) {
