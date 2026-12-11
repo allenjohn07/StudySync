@@ -88,8 +88,7 @@ function SourceList({ sources, cited }: { sources: AskSource[]; cited: Set<numbe
 
 /**
  * "Ask": a conversation about the student's own material (a session, a document, or a whole subject), answered by
- * the local model with numbered references. Laid out like a chat: the answers read in a serif, the composer sits at
- * the bottom.
+ * the local model with numbered references. Laid out like a chat: the composer sits at the bottom.
  */
 export function AskPanel({
   scope,
@@ -196,7 +195,7 @@ export function AskPanel({
           <div className="flex flex-col items-start gap-5 pt-2 pb-6">
             <div className="flex items-center gap-2.5">
               <Spark className="size-6" />
-              <h3 className="font-serif text-[22px] tracking-[-0.01em]">What would you like to know?</h3>
+              <h3 className="text-lg font-semibold tracking-[-0.02em]">What would you like to know?</h3>
             </div>
             <p className="max-w-md text-sm text-muted-foreground">
               Ask anything about {scopeLabel}. Answers come only from your own transcripts and documents, with

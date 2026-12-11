@@ -71,7 +71,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
       <div className="mx-auto flex w-full max-w-2xl flex-col px-5 py-8 sm:px-8 sm:py-12">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <h1 className="font-serif text-[30px] leading-tight tracking-[-0.015em]">Review</h1>
+            <h1 className="text-2xl leading-tight font-semibold tracking-[-0.02em]">Review</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Flashcards from all your classes, spaced out so you remember them for good.
             </p>
@@ -97,7 +97,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
         {queue && !card && (
           <div className="mt-10 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-6 py-16 text-center">
             {done > 0 ? <PartyPopper className="size-6 text-clay" /> : <Spark className="size-6" />}
-            <p className="font-serif text-[22px]">{done > 0 ? "All done for today" : "Nothing to review"}</p>
+            <p className="text-lg font-semibold tracking-[-0.02em]">{done > 0 ? "All done for today" : "Nothing to review"}</p>
             <p className="max-w-sm text-sm text-muted-foreground">
               {done > 0
                 ? `You went through ${done} ${done === 1 ? "card" : "cards"}. Come back tomorrow for the next ones.`
@@ -150,7 +150,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
               <div className="flip-card-inner relative grid min-h-[280px]">
                 <div aria-hidden={flipped} className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-3xl border border-border bg-card p-8 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_24px_56px_-24px_oklch(0_0_0/0.22)] dark:bg-white/[0.03]">
                   <span className="label-mono">Question</span>
-                  <p className="font-serif text-[26px] leading-snug tracking-[-0.01em]">{card.front}</p>
+                  <p className="text-xl leading-snug font-medium tracking-[-0.015em]">{card.front}</p>
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Kbd>Space</Kbd> to show the answer
                   </span>

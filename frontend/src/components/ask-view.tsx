@@ -38,7 +38,7 @@ export function AskView({
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-card dark:bg-background">
       <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-5 pt-8 pb-4 sm:px-8 sm:pt-12">
-        <h1 className="font-serif text-[30px] leading-tight tracking-[-0.015em]">Ask your classes</h1>
+        <h1 className="text-2xl leading-tight font-semibold tracking-[-0.02em]">Ask your classes</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Questions answered from every lecture and document in a subject, with references, and a study guide for the
           exam. Nothing leaves this computer.

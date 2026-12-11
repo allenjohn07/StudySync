@@ -103,7 +103,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-serif text-[22px] font-normal tracking-[-0.01em]">Settings</DialogTitle>
+          <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">Settings</DialogTitle>
           <DialogDescription>Everything runs on this computer. These are the models that do the work.</DialogDescription>
         </DialogHeader>
 

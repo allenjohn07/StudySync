@@ -668,8 +668,8 @@ export default function DashboardPage() {
             </Tooltip>
             <div className={cn("mb-6 flex flex-col gap-3", !lesson && !recorder.recording && "hidden")}>
               <div className="min-w-0">
-                {/* the session's own name, in the reading serif; "Summary" until one is open */}
-                <h1 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">
+                {/* the session's own name; "Summary" until one is open */}
+                <h1 className="text-xl leading-tight font-semibold tracking-[-0.02em] break-words">
                   {lesson && lesson.status === "done" ? (
                     <WritingText key={lesson.title} text={lesson.title} />
                   ) : (

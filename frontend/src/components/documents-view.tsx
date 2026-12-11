@@ -76,7 +76,7 @@ export function DocumentsView({
   return (
     <main className="grid min-w-0 flex-1 grid-cols-1 overflow-y-auto bg-card lg:grid-cols-[minmax(320px,2fr)_3fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden dark:bg-background">
       <section className="flex min-h-0 min-w-0 flex-col px-5 py-6 sm:px-8 sm:py-8 lg:overflow-y-auto lg:border-r lg:border-border">
-        <h1 className="font-serif text-[28px] leading-tight tracking-[-0.015em]">Library</h1>
+        <h1 className="text-2xl leading-tight font-semibold tracking-[-0.02em]">Library</h1>
         <p className="mt-1 text-sm text-muted-foreground">Slides, readings and handouts, read and summarized on this computer.</p>
 
         <UploadZone subjects={subjects} defaultSubject={typeof filter === "number" ? filter : null} onUploaded={(doc) => onSelect(doc.id)} />
@@ -290,7 +290,7 @@ function DocumentDetail({
         <div className="flex items-start gap-3">
           <TypeBadge ext={doc.ext} className="mt-1" />
           <div className="min-w-0 flex-1">
-            <h2 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">{doc.name}</h2>
+            <h2 className="text-xl leading-tight font-semibold tracking-[-0.02em] break-words">{doc.name}</h2>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <span className={cn("size-2 rounded-full", subjectDot(subject))} />

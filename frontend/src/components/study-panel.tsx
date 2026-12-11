@@ -50,7 +50,7 @@ export function StudyPanel({ source, ready, className }: { source: StudySource; 
       <div className={cn("flex flex-col items-start gap-4 py-2", className)}>
         <div className="flex items-center gap-2.5">
           <Spark className="size-6" />
-          <h3 className="font-serif text-[22px] tracking-[-0.01em]">Practice what you learned</h3>
+          <h3 className="text-lg font-semibold tracking-[-0.02em]">Practice what you learned</h3>
         </div>
         <p className="max-w-md text-sm text-muted-foreground">
           Make flashcards and a short multiple-choice quiz from this material. Testing yourself is one of the most
@@ -158,7 +158,7 @@ function Flashcards({ cards: original }: { cards: StudySet["flashcards"] }) {
         <div className="flip-card-inner relative grid min-h-[220px]">
           <div aria-hidden={flipped} className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
             <span className="label-mono">Question</span>
-            <p className="font-serif text-[22px] leading-snug tracking-[-0.01em]">{card.front}</p>
+            <p className="text-lg leading-snug font-medium tracking-[-0.015em]">{card.front}</p>
             <span id="flashcard-hint" className="text-xs text-muted-foreground">Click or press Space to flip</span>
           </div>
           <div aria-hidden={!flipped} aria-live="polite" className="flip-card-face flip-card-back col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-clay/25 bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">

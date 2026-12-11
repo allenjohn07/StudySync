@@ -112,7 +112,7 @@ export function GuidePanel({ subjectId, subjectName, className }: { subjectId: n
     return (
       <div className={cn("flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-14 text-center", className)}>
         <Spark className="size-6 text-clay" />
-        <p className="mt-3 font-serif text-lg">One page to revise from</p>
+        <p className="mt-3 text-base font-semibold tracking-[-0.02em]">One page to revise from</p>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
           The big picture, every topic in the order it was taught, key terms and practice questions, written from all of{" "}
           {subjectName}&rsquo;s summaries. Takes a minute or two.

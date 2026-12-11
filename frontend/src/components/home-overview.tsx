@@ -91,7 +91,7 @@ export function HomeOverview({
     <div className="flex flex-col gap-8">
       <div className="flex items-center gap-3">
         <Spark className="size-7" />
-        <h2 className="font-serif text-[28px] leading-tight tracking-[-0.015em]">{greeting || "Welcome back"}</h2>
+        <h2 className="text-2xl leading-tight font-semibold tracking-[-0.02em]">{greeting || "Welcome back"}</h2>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">
