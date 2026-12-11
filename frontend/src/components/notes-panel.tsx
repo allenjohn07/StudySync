@@ -1,20 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useSaveNotes } from "@/hooks/use-lessons";
+import { API_URL } from "@/lib/api";
+import type { Lesson } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** The student's own notes on a session, saved automatically a moment after they stop typing. */
+/**
+ * The student's own notes on a session, saved a moment after they stop typing, and straight away when the panel
+ * closes (switching tab or session) or the page is left, so the last words are never lost.
+ */
 export function NotesPanel({ lessonId, initial, className }: { lessonId: number; initial: string; className?: string }) {
   const [text, setText] = useState(initial);
   const [state, setState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const save = useSaveNotes();
+  const queryClient = useQueryClient();
+  // what still needs saving, readable from the unmount and unload handlers
+  const pending = useRef<string | null>(null);
+
+  useEffect(() => {
+    pending.current = state === "dirty" ? text : null;
+  }, [text, state]);
 
   useEffect(() => {
     if (state !== "dirty") return;
     const id = setTimeout(() => {
       setState("saving");
+      pending.current = null;
       save.mutate(
         { id: lessonId, notes: text },
         { onSuccess: () => setState((s) => (s === "saving" ? "saved" : s)), onError: () => setState("error") },
@@ -23,6 +37,28 @@ export function NotesPanel({ lessonId, initial, className }: { lessonId: number;
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, state, lessonId]);
+
+  // Leaving before the debounce fires: send it now. `keepalive` lets the request finish even if the page closes.
+  useEffect(() => {
+    const flush = () => {
+      const notes = pending.current;
+      if (notes === null) return;
+      pending.current = null;
+      void fetch(`${API_URL}/lessons/${lessonId}/notes`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes }),
+        credentials: "include",
+        keepalive: true,
+      });
+      queryClient.setQueryData<Lesson>(["lessons", lessonId], (old) => (old ? { ...old, notes } : old));
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [lessonId, queryClient]);
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-2", className)}>
@@ -40,6 +76,7 @@ export function NotesPanel({ lessonId, initial, className }: { lessonId: number;
       </div>
       <textarea
         value={text}
+        aria-label="Your notes"
         onChange={(e) => {
           setText(e.target.value);
           setState("dirty");

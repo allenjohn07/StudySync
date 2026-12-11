@@ -9,7 +9,7 @@ import { ShimmeringText } from "@/components/ui/shimmering-text";
 import { useMakeStudySet, useStudySet, type StudySource } from "@/hooks/use-study";
 import { ApiError, documentsApi, lessonsApi } from "@/lib/api";
 import type { StudySet } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, studyKeyAllowed } from "@/lib/utils";
 
 type Mode = "cards" | "quiz";
 
@@ -73,7 +73,7 @@ export function StudyPanel({ source, ready, className }: { source: StudySource; 
   return (
     <div className={cn("flex flex-col gap-5", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-white/[0.05]">
+        <div role="group" aria-label="Study mode" className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-white/[0.05]">
           {(
             [
               ["cards", `Flashcards · ${set.flashcards.length}`, Layers],
@@ -83,8 +83,7 @@ export function StudyPanel({ source, ready, className }: { source: StudySource; 
             <button
               key={value}
               type="button"
-              role="tab"
-              aria-selected={mode === value}
+              aria-pressed={mode === value}
               onClick={() => setMode(value)}
               className={cn(
                 "inline-flex h-7 items-center gap-1.5 rounded-[7px] px-3 text-[13px] font-medium text-muted-foreground transition-[background-color,color,box-shadow] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -113,7 +112,7 @@ export function StudyPanel({ source, ready, className }: { source: StudySource; 
         </div>
       </div>
 
-      {mode === "cards" ? <Flashcards cards={set.flashcards} /> : <Quiz key={set.createdAt} quiz={set.quiz} />}
+      {mode === "cards" ? <Flashcards key={set.createdAt} cards={set.flashcards} /> : <Quiz key={set.createdAt} quiz={set.quiz} />}
     </div>
   );
 }
@@ -133,8 +132,7 @@ function Flashcards({ cards: original }: { cards: StudySet["flashcards"] }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, [contenteditable]")) return;
+      if (!studyKeyAllowed(e)) return;
       if (e.key === " ") {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -153,16 +151,17 @@ function Flashcards({ cards: original }: { cards: StudySet["flashcards"] }) {
         type="button"
         onClick={() => setFlipped((f) => !f)}
         data-flipped={flipped}
-        aria-label={flipped ? "Show the question" : "Show the answer"}
+        aria-pressed={flipped}
+        aria-describedby="flashcard-hint"
         className="flip-card block w-full text-left outline-none focus-visible:[&_.flip-card-face]:ring-2 focus-visible:[&_.flip-card-face]:ring-ring/50"
       >
         <div className="flip-card-inner relative grid min-h-[220px]">
-          <div className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
+          <div aria-hidden={flipped} className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-border bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
             <span className="label-mono">Question</span>
             <p className="font-serif text-[22px] leading-snug tracking-[-0.01em]">{card.front}</p>
-            <span className="text-xs text-muted-foreground">Click or press Space to flip</span>
+            <span id="flashcard-hint" className="text-xs text-muted-foreground">Click or press Space to flip</span>
           </div>
-          <div className="flip-card-face flip-card-back col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-clay/25 bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
+          <div aria-hidden={!flipped} aria-live="polite" className="flip-card-face flip-card-back col-start-1 row-start-1 flex flex-col justify-between rounded-2xl border border-clay/25 bg-card p-6 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_16px_40px_-20px_oklch(0_0_0/0.18)] dark:bg-white/[0.03]">
             <span className="label-mono text-clay">Answer</span>
             <p className="reading">{card.back}</p>
             <span className="text-xs text-muted-foreground">{card.front}</span>
@@ -258,10 +257,10 @@ function Quiz({ quiz }: { quiz: StudySet["quiz"] }) {
                   <button
                     key={oi}
                     type="button"
-                    disabled={chosen !== null}
-                    onClick={() => setAnswers((a) => a.map((v, i) => (i === qi ? oi : v)))}
+                    aria-disabled={chosen !== null}
+                    onClick={() => chosen === null && setAnswers((a) => a.map((v, i) => (i === qi ? oi : v)))}
                     className={cn(
-                      "flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-[14.5px] transition-[background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 enabled:hover:bg-accent enabled:active:scale-[0.99]",
+                      "flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-[14.5px] transition-[background-color,border-color,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[disabled=false]:hover:bg-accent aria-[disabled=false]:active:scale-[0.99]",
                       chosen === null && "border-border bg-card dark:bg-white/[0.03]",
                       chosen !== null && isAnswer && "border-emerald-500/40 bg-emerald-500/[0.07]",
                       chosen !== null && isChosen && !isAnswer && "border-destructive/40 bg-destructive/[0.06]",
@@ -278,12 +277,14 @@ function Quiz({ quiz }: { quiz: StudySet["quiz"] }) {
                       {chosen !== null && isAnswer ? <Check className="size-3" /> : chosen !== null && isChosen ? <X className="size-3" /> : String.fromCharCode(65 + oi)}
                     </span>
                     {option}
+                    {chosen !== null && isAnswer && <span className="sr-only"> (correct answer)</span>}
+                    {chosen !== null && isChosen && !isAnswer && <span className="sr-only"> (your answer, incorrect)</span>}
                   </button>
                 );
               })}
             </div>
             {chosen !== null && q.explanation && (
-              <p className="animate-in fade-in-0 slide-in-from-top-1 text-sm text-muted-foreground duration-200">
+              <p role="status" className="animate-in fade-in-0 slide-in-from-top-1 text-sm text-muted-foreground duration-200">
                 <span className={cn("font-medium", chosen === q.answer ? "text-emerald-600 dark:text-emerald-400" : "text-destructive")}>
                   {chosen === q.answer ? "Correct. " : "Not quite. "}
                 </span>

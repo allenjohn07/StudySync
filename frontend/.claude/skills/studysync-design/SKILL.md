@@ -154,3 +154,30 @@ lecture, turned into notes") → three alternating feature rows (checklist, note
 slim footer (brand, three links, the `StudySync` watermark). The login page is fixed to one screen (`h-dvh`, no scroll); its panel shows the `listening` drawing (lying back
 with headphones; deliberately different from the hero's), sized by the height left over (`aspect-[848/640] h-full
 max-h-[360px]`).
+
+## Claude-inspired layer (December 2026, `overall-refining` branch)
+
+The user asked to keep this design language but bring in some of the aesthetics and UX of Claude / Anthropic. What
+was added, on top of everything above (nothing above was removed):
+
+- **Warm neutrals.** Every grey keeps its lightness but gets a faint warm hue (`oklch(L 0.004 85)` in light,
+  `0.003` in dark), the paper-like greys of claude.ai. Still use the tokens, never raw values.
+- **A reading serif.** Source Serif 4 (`font-serif`, loaded in `app/layout.tsx`) is for *reading content only*: the
+  open session's title, page titles of the Library / Review / Ask views, document titles, flashcard faces, document
+  overviews and Ask answers (`.reading` utility: serif, 16.5px, 1.7 line height). UI chrome, labels, buttons and the
+  summary's key points stay Geist.
+- **Clay** (`--clay`, `bg-clay`/`text-clay`) marks things the model wrote or is writing: the `Spark` mark
+  (`components/spark.tsx`; `active` turns and breathes while generating, like Claude's thinking indicator), progress
+  bars of model work, the back of a flashcard, the Review due badge, drop-zone highlight. Used as sparingly as the
+  yellow; yellow stays the brand accent (logo, due dates, armed keycap).
+- **Composer** (Ask, `components/ask-panel.tsx`): a `rounded-2xl` box with a soft shadow pinned to the bottom, an
+  auto-growing textarea, a round ink send button that turns into a Stop button. Questions are muted bubbles on the
+  right; answers have no bubble, a Spark at the left, serif text, numbered citation chips and a hover row of actions
+  (copy, ask again). Empty state: Spark + serif question + suggestion pills.
+- **Tabs above content** (`components/view-tabs.tsx`): quiet text buttons with a 1.5px underline that grows in
+  (Summary · Study · Ask · Notes). Buttons with `aria-pressed`, not a tablist.
+- **Tiles** on the home overview (`components/home-overview.tsx`): `rounded-2xl` hairline cards with an icon well.
+- **Exceptions to "no raw palette colours"**: quiz right/wrong use emerald / destructive; file-type badges tint
+  PDF rose, PPTX orange, DOCX sky; the model status dot is emerald. Keep these small (icons, 1px borders, 7% fills).
+- New views follow the same frame: Library is two columns like the dashboard; Review and Ask are a single centred
+  column (`max-w-2xl` / `max-w-3xl`) on the `bg-card dark:bg-background` main area.

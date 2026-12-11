@@ -336,12 +336,14 @@ export default function DashboardPage() {
   }
 
   function openView(next: "review" | "ask") {
+    if (recorder.recording) return; // the recording controls live in the sessions view
     setPaletteOpen(false);
     setView(next);
     if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarOpen(false);
   }
 
   function openLibrary(docId: number | null = documentId) {
+    if (recorder.recording) return; // the recording controls live in the sessions view
     setPaletteOpen(false);
     setView("library");
     setDocumentId(docId);
@@ -493,7 +495,7 @@ export default function DashboardPage() {
             onOpenSession={openSession}
           />
         ) : (
-        <main className="grid min-w-0 flex-1 grid-cols-1 overflow-y-auto bg-card lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden dark:bg-background">
+        <main className="grid min-w-0 flex-1 grid-cols-1 overflow-y-auto max-lg:auto-rows-max bg-card lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden dark:bg-background">
           {/* Left: recorder and live transcript */}
           <section className="flex min-h-0 min-w-0 flex-col px-5 py-6 sm:px-10 sm:py-8 lg:overflow-hidden lg:border-r lg:border-border">
             <div className="flex h-8 items-center justify-between">
@@ -620,7 +622,7 @@ export default function DashboardPage() {
 
           {/* Right: summary */}
           <section ref={rightRef} className="min-w-0 border-t border-border px-5 py-6 sm:px-10 sm:py-8 lg:overflow-y-auto lg:border-t-0">
-            <div className={cn("mb-6 flex items-start justify-between gap-5", !lesson && !recorder.recording && "hidden")}>
+            <div className={cn("mb-6 flex flex-wrap items-start justify-between gap-x-5 gap-y-2", !lesson && !recorder.recording && "hidden")}>
               <div className="min-w-0">
                 {/* the session's own name, in the reading serif; "Summary" until one is open */}
                 <h1 className="font-serif text-[26px] leading-tight tracking-[-0.015em] break-words">
@@ -802,7 +804,9 @@ export default function DashboardPage() {
                     lesson.id === streamingId && !knownSummary && "animate-in fade-in-0 fill-mode-both delay-1000 duration-700",
                   )}
                 />
-                <SessionDocuments lessonId={lesson.id} subjectId={lesson.subjectId} documents={documents} onOpen={(id) => openLibrary(id)} />
+                {!recorder.recording && (
+                  <SessionDocuments lessonId={lesson.id} subjectId={lesson.subjectId} documents={documents} onOpen={(id) => openLibrary(id)} />
+                )}
               </div>
             )}
             </>

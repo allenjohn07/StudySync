@@ -18,15 +18,14 @@ export function ViewTabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="tablist" className={cn("flex items-center gap-5 border-b border-border", className)}>
+    <div role="group" aria-label="Sections" className={cn("flex items-center gap-5 border-b border-border", className)}>
       {tabs.map((t) => {
         const selected = t.value === value;
         return (
           <button
             key={t.value}
             type="button"
-            role="tab"
-            aria-selected={selected}
+            aria-pressed={selected}
             disabled={t.disabled}
             onClick={() => onChange(t.value)}
             className={cn(

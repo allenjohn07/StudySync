@@ -9,7 +9,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { useDueCards, useGradeCard, useReviewStats } from "@/hooks/use-review";
 import { subjectDot } from "@/lib/subjects";
 import type { ReviewCard, Subject } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, studyKeyAllowed } from "@/lib/utils";
 
 const GRADES = [
   { grade: "again", label: "Again", hint: "Forgot", key: "1" },
@@ -48,8 +48,7 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, [contenteditable], [role=dialog]")) return;
-      if (!card) return;
+      if (!card || !studyKeyAllowed(e)) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -141,18 +140,18 @@ export function ReviewView({ subjects, onOpenSource }: { subjects: Subject[]; on
               type="button"
               onClick={() => setFlipped((f) => !f)}
               data-flipped={flipped}
+              aria-pressed={flipped}
               className="flip-card block w-full text-left outline-none"
-              aria-label={flipped ? "Show the question" : "Show the answer"}
             >
               <div className="flip-card-inner relative grid min-h-[280px]">
-                <div className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-3xl border border-border bg-card p-8 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_24px_56px_-24px_oklch(0_0_0/0.22)] dark:bg-white/[0.03]">
+                <div aria-hidden={flipped} className="flip-card-face col-start-1 row-start-1 flex flex-col justify-between rounded-3xl border border-border bg-card p-8 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_24px_56px_-24px_oklch(0_0_0/0.22)] dark:bg-white/[0.03]">
                   <span className="label-mono">Question</span>
                   <p className="font-serif text-[26px] leading-snug tracking-[-0.01em]">{card.front}</p>
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Kbd>Space</Kbd> to show the answer
                   </span>
                 </div>
-                <div className="flip-card-face flip-card-back col-start-1 row-start-1 flex flex-col justify-between rounded-3xl border border-clay/25 bg-card p-8 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_24px_56px_-24px_oklch(0_0_0/0.22)] dark:bg-white/[0.03]">
+                <div aria-hidden={!flipped} aria-live="polite" className="flip-card-face flip-card-back col-start-1 row-start-1 flex flex-col justify-between rounded-3xl border border-clay/25 bg-card p-8 shadow-[0_1px_2px_oklch(0_0_0/0.04),0_24px_56px_-24px_oklch(0_0_0/0.22)] dark:bg-white/[0.03]">
                   <span className="label-mono text-clay">Answer</span>
                   <p className="reading text-[18px]">{card.back}</p>
                   <span className="text-xs text-muted-foreground">{card.front}</span>

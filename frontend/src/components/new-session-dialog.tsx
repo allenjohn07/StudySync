@@ -102,7 +102,7 @@ function DialogBody({
   formId?: string;
 }) {
   const continuable = sessions.filter((s) => s.status === "done");
-  const [mode, setMode] = useState<Mode>(continuable.length ? initialMode : "new");
+  const [mode, setMode] = useState<Mode>(initialMode === "continue" && !continuable.length ? "new" : initialMode);
   const [subjectId, setSubjectId] = useState<number | null>(() => lastSubject(subjects));
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Copy, FileText, Mic, RotateCw, Square } from "lucide-react";
-import { RichText } from "@/components/rich-text";
+import { citedNumbers, RichText } from "@/components/rich-text";
 import { Spark } from "@/components/spark";
 import { Button } from "@/components/ui/button";
 import { ShimmeringText } from "@/components/ui/shimmering-text";
@@ -111,8 +111,17 @@ export function AskPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // Follow the answer as it streams, but only while the reader is at the bottom: scrolling up to reread stops it.
+  const following = useRef(true);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    const end = endRef.current;
+    if (!end) return;
+    const observer = new IntersectionObserver(([entry]) => (following.current = entry.isIntersecting), { rootMargin: "0px 0px 120px 0px" });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [messages.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (following.current) endRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
 
   // the textarea grows with what is typed, up to a limit
@@ -123,15 +132,22 @@ export function AskPanel({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [draft]);
 
-  async function send(question: string) {
+  /** `before` is the conversation to continue from (all of it, unless a turn is being asked again). */
+  async function send(question: string, before: Message[] = messages) {
     const q = question.trim();
     if (!q || busy) return;
-    const history = messages
-      .filter((m) => !m.error && !m.pending && m.content)
-      .map((m) => ({ role: m.role, content: m.content }));
+    // only complete question/answer pairs go back to the model as context
+    const history: { role: "user" | "assistant"; content: string }[] = [];
+    for (let i = 0; i + 1 < before.length; i += 2) {
+      const [u, a] = [before[i], before[i + 1]];
+      if (u.role === "user" && a.role === "assistant" && a.content && !a.error && !a.pending) {
+        history.push({ role: "user", content: u.content }, { role: "assistant", content: a.content });
+      }
+    }
     setDraft("");
     setBusy(true);
-    setMessages((m) => [...m, { role: "user", content: q }, { role: "assistant", content: "", pending: true }]);
+    following.current = true;
+    setMessages([...before, { role: "user", content: q }, { role: "assistant", content: "", pending: true }]);
     const controller = new AbortController();
     abortRef.current = controller;
     const update = (fn: (m: Message) => Message) =>
@@ -165,8 +181,7 @@ export function AskPanel({
   function retry(index: number) {
     const question = messages[index - 1]?.content;
     if (!question) return;
-    setMessages((m) => m.slice(0, index - 1));
-    void send(question);
+    void send(question, messages.slice(0, index - 1));
   }
 
   const empty = messages.length === 0;
@@ -222,6 +237,13 @@ export function AskPanel({
                       <p className="pt-0.5 text-[15px]">
                         <ShimmeringText text="Reading your notes…" />
                       </p>
+                    ) : !m.error ? (
+                      <div className="flex items-center gap-2 pt-0.5 text-sm text-muted-foreground">
+                        Stopped.
+                        <Button variant="outline" size="xs" className="gap-1" onClick={() => retry(i)}>
+                          <RotateCw /> Ask again
+                        </Button>
+                      </div>
                     ) : null}
                     {m.error && (
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -236,7 +258,7 @@ export function AskPanel({
                         {m.sources && (
                           <SourceList
                             sources={m.sources}
-                            cited={new Set([...m.content.matchAll(/\[(\d+)\]/g)].map((x) => Number(x[1])))}
+                            cited={citedNumbers(m.content)}
                           />
                         )}
                         <div className="mt-1.5 flex gap-0.5 opacity-0 transition-opacity group-hover/answer:opacity-100 focus-within:opacity-100 max-lg:opacity-100">
