@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 // Speech to text with whisper.cpp.
 //
@@ -25,6 +25,9 @@ const USE_SERVER = (process.env.WHISPER_SERVER ?? "on") !== "off";
 const LANGUAGE = process.env.WHISPER_LANGUAGE ?? "en";
 // The M1 Pro has 8 performance cores; Whisper's own default is 4.
 const THREADS = String(process.env.WHISPER_THREADS ?? 8);
+
+/** The speech model file and language in use, for the settings screen. */
+export const speechSettings = () => ({ model: basename(MODEL), language: LANGUAGE });
 
 const vadArgs = () => (existsSync(VAD_MODEL) ? ["--vad", "-vm", VAD_MODEL] : []);
 

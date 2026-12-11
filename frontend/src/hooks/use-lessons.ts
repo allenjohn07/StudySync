@@ -49,12 +49,23 @@ export function useUploadLesson() {
   });
 }
 
+/**
+ * The newest notes written per session. A save that finishes after a newer one was sent (a debounced save still in
+ * flight when the panel closes and flushes) must not put its older text back into the cache.
+ */
+export const latestNotes = new Map<number, string>();
+
 export function useSaveNotes() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: number; notes: string }) => lessonsApi.saveNotes(v.id, v.notes),
-    onSuccess: (_d, v) =>
-      queryClient.setQueryData<Lesson>(["lessons", v.id], (old) => (old ? { ...old, notes: v.notes } : old)),
+    mutationFn: (v: { id: number; notes: string }) => {
+      latestNotes.set(v.id, v.notes);
+      return lessonsApi.saveNotes(v.id, v.notes);
+    },
+    onSuccess: (_d, v) => {
+      if (latestNotes.get(v.id) !== v.notes) return;
+      queryClient.setQueryData<Lesson>(["lessons", v.id], (old) => (old ? { ...old, notes: v.notes, notesFormat: "markdown" } : old));
+    },
   });
 }
 

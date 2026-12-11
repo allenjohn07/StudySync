@@ -3,6 +3,7 @@ import { stream } from "hono/streaming";
 import { z } from "zod";
 import db from "../db.js";
 import { answer, hasSources, retrieve } from "../services/ask.js";
+import { speechSettings } from "../services/transcribe.js";
 import { guideKey, saveGuide, savedGuide, subjectNotes, writeGuide } from "../services/guide.js";
 import { llmStatus } from "../services/llm.js";
 import { enqueue, queueLength } from "../services/queue.js";
@@ -161,7 +162,7 @@ assistant.get("/resources", async (c) => {
 });
 
 assistant.get("/status", async (c) => {
-  return c.json({ llm: await llmStatus(), queue: queueLength() });
+  return c.json({ llm: await llmStatus(), speech: speechSettings(), queue: queueLength() });
 });
 
 export default assistant;

@@ -46,6 +46,7 @@ function serialize(row: LessonRow, withSegments = true) {
     source: row.source ?? "live",
     progress: row.progress,
     notes: row.notes ?? "",
+    notesFormat: row.notes_format === "markdown" ? "markdown" : "text",
     hasStudy: !!row.study,
     // SQLite stores UTC without a zone marker; make it explicit for the browser.
     createdAt: `${row.created_at.replace(" ", "T")}Z`,
@@ -441,9 +442,15 @@ lessons.get("/:id/flashcards.txt", (c) => {
 lessons.put("/:id/notes", async (c) => {
   const id = Number(c.req.param("id"));
   if (!findLesson(id)) return c.json({ error: "Lesson not found" }, 404);
-  const parsed = z.object({ notes: z.string().max(100_000) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z
+    .object({ notes: z.string().max(100_000), format: z.enum(["markdown", "text"]).optional() })
+    .safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "Invalid notes" }, 400);
-  db.prepare("UPDATE lessons SET notes = ? WHERE id = ?").run(parsed.data.notes, id);
+  db.prepare("UPDATE lessons SET notes = ?, notes_format = ? WHERE id = ?").run(
+    parsed.data.notes,
+    parsed.data.format === "markdown" ? "markdown" : null,
+    id
+  );
   return c.json({ ok: true });
 });
 

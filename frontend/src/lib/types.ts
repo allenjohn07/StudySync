@@ -38,6 +38,8 @@ export interface Lesson {
   progress: number | null;
   /** The student's own notes on the session. */
   notes: string;
+  /** "markdown" once saved by the notes editor; "text" for older plain-text notes (shown line by line). */
+  notesFormat: "markdown" | "text";
   /** Flashcards and a quiz have been made for it. */
   hasStudy: boolean;
   createdAt: string;
@@ -111,6 +113,8 @@ export interface AskSource {
 
 export interface AppStatus {
   llm: { running: boolean; model: string; installed: boolean };
+  /** the whisper.cpp model file and language in use */
+  speech?: { model: string; language: string };
   queue: number;
 }
 

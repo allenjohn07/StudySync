@@ -167,10 +167,6 @@ export default function DashboardPage() {
       }
     }
   });
-  // recording again brings the recording column back
-  useEffect(() => {
-    if (recorder.recording && recorderCollapsed) recorderPanel.current?.expand();
-  }, [recorder.recording, recorderCollapsed, recorderPanel]);
   const lesson = useLesson(lessonId).data;
   const sessions = useLessons().data ?? [];
   const subjects = useSubjects().data ?? [];
@@ -514,6 +510,7 @@ export default function DashboardPage() {
           />
         ) : (
         <SessionColumns
+          recording={recorder.recording}
           recorderRef={recorderPanel}
           onRecorderCollapsedChange={setRecorderCollapsed}
           left={
@@ -740,7 +737,14 @@ export default function DashboardPage() {
               />
             )}
             {lesson && lesson.status === "done" && panel === "notes" && (
-              <NotesPanel key={lesson.id} className="lg:flex-1" lessonId={lesson.id} initial={lesson.notes} onAsk={() => setPanel("ask")} />
+              <NotesPanel
+                key={lesson.id}
+                className="lg:flex-1"
+                lessonId={lesson.id}
+                initial={lesson.notes}
+                initialFormat={lesson.notesFormat}
+                onAsk={() => setPanel("ask")}
+              />
             )}
 
             {(panel === "summary" || !lesson || lesson.status !== "done") && (

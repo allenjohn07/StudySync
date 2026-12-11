@@ -34,25 +34,42 @@ interface Choice {
 }
 
 /** The model set in backend/.env is always one of the choices, even if it isn't one of the suggested ones. */
-const withCurrent = (current: string, choices: Choice[]) =>
-  choices.some((c) => c.value === current) ? choices : [{ value: current, label: current, hint: "Set in backend/.env" }, ...choices];
+const withCurrent = (current: string | undefined, choices: Choice[]) =>
+  current === undefined || choices.some((c) => c.value === current)
+    ? choices
+    : [{ value: current, label: current, hint: "Set in backend/.env" }, ...choices];
+
+/** "ggml-large-v3-turbo-q5_0.bin" → "large-v3-turbo" */
+const speechModelName = (file: string) => file.replace(/^ggml-/, "").replace(/\.bin$/, "").replace(/-q\d.*$/, "");
 
 /** A row of choices; the current one is marked, the others aren't wired up yet. */
-function Choices({ label, description, current, choices }: { label: string; description: string; current: string; choices: Choice[] }) {
+function Choices({
+  label,
+  description,
+  current,
+  choices,
+}: {
+  label: string;
+  description: string;
+  /** undefined while the backend hasn't said yet: nothing is marked */
+  current: string | undefined;
+  choices: Choice[];
+}) {
   return (
     <section className="flex flex-col gap-2">
       <div>
         <h3 className="text-[13.5px] font-medium">{label}</h3>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <div className="grid gap-1.5 sm:grid-cols-2">
+      <div role="radiogroup" aria-label={label} className="grid gap-1.5 sm:grid-cols-2">
         {choices.map((c) => {
           const selected = c.value === current;
           return (
             <button
               key={c.value}
               type="button"
-              aria-pressed={selected}
+              role="radio"
+              aria-checked={selected}
               onClick={selected ? undefined : upcoming}
               className={cn(
                 "flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-[background-color,border-color,transform] duration-150 active:scale-[0.98]",
@@ -78,7 +95,9 @@ function Choices({ label, description, current, choices }: { label: string; desc
  */
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { data } = useAppStatus();
-  const summaryModel = data?.llm.model ?? "qwen3:8b";
+  const summaryModel = data?.llm.model;
+  const speechModel = data?.speech ? speechModelName(data.speech.model) : undefined;
+  const language = data?.speech?.language;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -115,23 +134,23 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           <Choices
             label="Speech model"
             description="Turns lectures into text (whisper.cpp)."
-            current="large-v3-turbo"
-            choices={[
+            current={speechModel}
+            choices={withCurrent(speechModel, [
               { value: "large-v3-turbo", label: "large-v3-turbo", hint: "Accurate, real time · recommended" },
               { value: "medium.en", label: "medium.en", hint: "English only, lighter" },
               { value: "small.en", label: "small.en", hint: "Fastest, less accurate" },
               { value: "large-v3", label: "large-v3", hint: "Most accurate, slower" },
-            ]}
+            ])}
           />
 
           <Choices
             label="Lecture language"
             description="The language classes are taught in."
-            current="en"
-            choices={[
+            current={language}
+            choices={withCurrent(language, [
               { value: "en", label: "English", hint: "Fastest and most accurate" },
               { value: "auto", label: "Detect", hint: "For classes in other languages" },
-            ]}
+            ])}
           />
         </div>
       </DialogContent>

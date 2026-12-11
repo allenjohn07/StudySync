@@ -136,3 +136,8 @@ test("review: cards are synced, graded through the boxes, and deleted with their
   deleteCards("lesson", id);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM cards WHERE source_id = ?").get(id) as { n: number }).n, 0);
 });
+
+test("plainNotes undoes Markdown escapes and entities for prompts", async () => {
+  const { plainNotes } = await import("../src/services/notes.js");
+  assert.equal(plainNotes("my\\_var\\_name is 2 \\* 3, List&lt;String&gt; &amp; more<br>next"), "my_var_name is 2 * 3, List<String> & more next");
+});

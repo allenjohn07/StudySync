@@ -1,5 +1,6 @@
 import db from "../db.js";
 import { chatStream } from "./llm.js";
+import { plainNotes } from "./notes.js";
 
 // A study guide for a whole subject: written by the local model from the summaries of every session and document
 // in it (not the raw transcripts, so a whole term fits the context), in the order they happened.
@@ -42,7 +43,7 @@ function lessonNotes(subjectId: number | null): NoteBlock[] {
         ...list<{ term: string; definition: string }>(s.keyTerms).map((k) => `- Term: ${k.term}: ${k.definition}`),
         ...list<{ title: string; dueDate: string | null }>(s.assignments).map((a) => `- Assignment: ${a.title}${a.dueDate ? ` (due ${a.dueDate})` : ""}`),
         ...list<string>(s.tasks).map((t) => `- To do: ${t}`),
-        ...(r.notes?.trim() ? [`- Student's notes: ${r.notes.trim().slice(0, 1500)}`] : []),
+        ...(r.notes?.trim() ? [`- Student's notes: ${plainNotes(r.notes).slice(0, 1500)}`] : []),
       ].join("\n"),
     };
   });

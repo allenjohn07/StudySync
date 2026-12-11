@@ -1,5 +1,6 @@
 import db, { type DocumentRow, type LessonRow } from "../db.js";
 import { chatStream, type ChatMessage } from "./llm.js";
+import { plainNotes } from "./notes.js";
 
 // "Ask": questions about a session, a document, or a whole subject, answered by the local model from the student's
 // own transcripts and documents, with numbered references to where the answer came from.
@@ -36,7 +37,7 @@ const CONTEXT_CHARS = 22_000;
 function lessonText(row: LessonRow) {
   const segments = db.prepare("SELECT text FROM segments WHERE lesson_id = ? ORDER BY seq").all(row.id) as { text: string }[];
   const transcript = segments.map((s) => s.text).join(" ");
-  const notes = row.notes?.trim() ? `\n\nStudent's notes: ${row.notes.trim()}` : "";
+  const notes = row.notes?.trim() ? `\n\nStudent's notes: ${plainNotes(row.notes)}` : "";
   return transcript + notes;
 }
 

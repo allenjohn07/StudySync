@@ -25,6 +25,8 @@ export interface LessonRow {
   study: string | null;
   /** Student's own notes on the session (plain text / Markdown). */
   notes: string | null;
+  /** "markdown" once the notes were saved by the editor; null for older plain-text notes. */
+  notes_format: string | null;
 }
 
 export interface SubjectRow {
@@ -183,6 +185,7 @@ addColumn("source", "TEXT NOT NULL DEFAULT 'live'");
 addColumn("progress", "INTEGER");
 addColumn("study", "TEXT");
 addColumn("notes", "TEXT");
+addColumn("notes_format", "TEXT");
 
 // A restart in the middle of a recording or processing would leave a lesson stuck forever. The cleanup below runs in
 // one transaction; documents attached to a session that is removed stay, unattached (foreign keys are enforced).

@@ -93,7 +93,7 @@ export const lessonsApi = {
     return request<{ id: number }>("/lessons/upload", { method: "POST", body: form });
   },
   saveNotes: (id: number, notes: string) =>
-    request<{ ok: true }>(`/lessons/${id}/notes`, { method: "PUT", body: JSON.stringify({ notes }) }),
+    request<{ ok: true }>(`/lessons/${id}/notes`, { method: "PUT", body: JSON.stringify({ notes, format: "markdown" }) }),
   study: (id: number) => request<StudySet | null>(`/lessons/${id}/study`),
   makeStudy: (id: number) => post<StudySet>(`/lessons/${id}/study`),
   exportUrl: (id: number) => `${API_URL}/lessons/${id}/export.md`,

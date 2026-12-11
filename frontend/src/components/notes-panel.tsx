@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorContent, Extension, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
@@ -38,10 +38,41 @@ import { toast } from "sonner";
 import { Spark } from "@/components/spark";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useSaveNotes } from "@/hooks/use-lessons";
+import { latestNotes, useSaveNotes } from "@/hooks/use-lessons";
 import { API_URL } from "@/lib/api";
 import type { Lesson } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** Older notes were plain text: one paragraph per line, exactly as typed (no Markdown reading). */
+function plainDoc(text: string): JSONContent {
+  const lines = text.replace(/\r/g, "").split("\n");
+  return {
+    type: "doc",
+    content: lines.map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" })),
+  };
+}
+
+/** Words the student wrote (not Markdown markers or table pipes). */
+function countWords(editor: Editor) {
+  const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, " ", " ").trim();
+  return text ? text.split(/\s+/).length : 0;
+}
+
+/** In a table, Enter moves to the next cell (adding a row at the end) instead of starting a second line. */
+const TableKeys = Extension.create({
+  name: "tableKeys",
+  priority: 1000,
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => {
+        if (!this.editor.isActive("table")) return false;
+        if (!this.editor.commands.goToNextCell()) this.editor.chain().addRowAfter().goToNextCell().run();
+        return true;
+      },
+      "Shift-Enter": () => this.editor.isActive("table"),
+    };
+  },
+});
 
 /**
  * The student's own notes on a session, as a document: headings, lists, checklists, tables, quotes and code, with
@@ -52,21 +83,27 @@ import { cn } from "@/lib/utils";
 export function NotesPanel({
   lessonId,
   initial,
+  initialFormat,
   onAsk,
   className,
 }: {
   lessonId: number;
   initial: string;
+  /** "text": notes from before the editor, shown line by line as written (not read as Markdown) */
+  initialFormat: "markdown" | "text";
   /** opens Ask for this session */
   onAsk?: () => void;
   className?: string;
 }) {
   const [text, setText] = useState(initial);
+  const [words, setWords] = useState(0);
   const [state, setState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const save = useSaveNotes();
   const queryClient = useQueryClient();
   // what still needs saving, readable from the unmount and unload handlers
   const pending = useRef<string | null>(null);
+  // the debounced save in flight, so a flush on close is sent after it (and lands last)
+  const inflight = useRef<Promise<unknown> | null>(null);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -80,21 +117,25 @@ export function NotesPanel({
       TaskItem.configure({ nested: true }),
       Table.configure({ resizable: false }),
       TableRow,
-      TableHeader,
-      TableCell,
+      // one line of text per cell: a Markdown table can't hold paragraphs or lists
+      TableHeader.extend({ content: "paragraph" }),
+      TableCell.extend({ content: "paragraph" }),
+      TableKeys,
       Markdown,
     ],
-    content: initial,
-    contentType: "markdown",
+    ...(initialFormat === "markdown" ? { content: initial, contentType: "markdown" as const } : { content: plainDoc(initial) }),
     editorProps: { attributes: { class: "notes-doc outline-none", "aria-label": "Your notes" } },
+    onCreate: ({ editor }) => setWords(countWords(editor)),
     onUpdate: ({ editor }) => {
       setText(editor.getMarkdown());
+      setWords(countWords(editor));
       setState("dirty");
     },
   });
 
   useEffect(() => {
-    pending.current = state === "dirty" ? text : null;
+    // a failed save is still unsaved: leaving the panel sends it again
+    pending.current = state === "dirty" || state === "error" ? text : null;
   }, [text, state]);
 
   useEffect(() => {
@@ -102,10 +143,14 @@ export function NotesPanel({
     const id = setTimeout(() => {
       setState("saving");
       pending.current = null;
-      save.mutate(
-        { id: lessonId, notes: text },
-        { onSuccess: () => setState((s) => (s === "saving" ? "saved" : s)), onError: () => setState("error") },
+      const request = save.mutateAsync({ id: lessonId, notes: text }).then(
+        () => setState((s) => (s === "saving" ? "saved" : s)),
+        () => setState("error"),
       );
+      inflight.current = request;
+      void request.finally(() => {
+        if (inflight.current === request) inflight.current = null;
+      });
     }, 700);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,27 +158,38 @@ export function NotesPanel({
 
   // Leaving before the debounce fires: send it now. `keepalive` lets the request finish even if the page closes.
   useEffect(() => {
-    const flush = () => {
+    const flush = (unloading: boolean) => {
       const notes = pending.current;
       if (notes === null) return;
       pending.current = null;
-      void fetch(`${API_URL}/lessons/${lessonId}/notes`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes }),
-        credentials: "include",
-        keepalive: true,
-      });
-      queryClient.setQueryData<Lesson>(["lessons", lessonId], (old) => (old ? { ...old, notes } : old));
+      latestNotes.set(lessonId, notes);
+      // shown at once if the notes are opened again; a failure says so
+      queryClient.setQueryData<Lesson>(["lessons", lessonId], (old) => (old ? { ...old, notes, notesFormat: "markdown" } : old));
+      const send = () =>
+        fetch(`${API_URL}/lessons/${lessonId}/notes`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes, format: "markdown" }),
+          credentials: "include",
+          keepalive: true,
+        })
+          .then((res) => {
+            if (!res.ok) throw new Error(res.statusText);
+          })
+          .catch(() => {
+            if (!unloading) toast.error("Couldn't save your notes", { description: "Is the StudySync backend running?" });
+          });
+      // closing the page can't wait; closing the panel waits for a save still in flight, so this one lands last
+      if (!unloading && inflight.current) void inflight.current.finally(send);
+      else void send();
     };
-    window.addEventListener("pagehide", flush);
+    const onPageHide = () => flush(true);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
+      window.removeEventListener("pagehide", onPageHide);
+      flush(false);
     };
   }, [lessonId, queryClient]);
-
-  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
 
   return (
     <div className={cn("relative flex min-h-0 flex-col", className)}>
@@ -230,7 +286,8 @@ function Menu({ label, trigger, children }: { label: string; trigger: React.Reac
         {trigger}
         <ChevronDown className="size-3! opacity-60" />
       </PopoverTrigger>
-      <PopoverContent side="top" sideOffset={10} className="w-56 gap-0 p-1">
+      {/* closing keeps the caret in the notes instead of moving focus back to the button */}
+      <PopoverContent side="top" sideOffset={10} finalFocus={false} className="w-56 gap-0 p-1">
         {children(() => setOpen(false))}
       </PopoverContent>
     </Popover>
@@ -260,7 +317,7 @@ function Toolbar({ editor, onAsk }: { editor: Editor; onAsk?: () => void }) {
   return (
     <div className="pointer-events-none sticky bottom-0 z-10 mt-6 flex justify-center pb-6 lg:pb-8">
       <div
-        role="toolbar"
+        role="group"
         aria-label="Formatting"
         className="pointer-events-auto flex items-center gap-0.5 rounded-2xl border border-border bg-popover/95 p-1 shadow-[0_1px_2px_oklch(0_0_0/0.06),0_16px_40px_-12px_oklch(0_0_0/0.3)] backdrop-blur"
       >
